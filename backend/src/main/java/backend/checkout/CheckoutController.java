@@ -52,13 +52,14 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Body: items, plus optional points to redeem per partner.
+     *   Body: items, plus optional points to redeem per partner, plus an optional earn
+     *   {lavaFanId, diningPartnerId, program: BILT|LAVA} for paying at a dining partner.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   What is being bought and which points to use.
+     *   What is being bought, which points to use, and which points the dinner should earn.
      * ============================================================================
      */
-    record ItemsRequest(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
+    record ItemsRequest(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints, Rewards.Earn earn) {
     }
 
     /**
@@ -67,7 +68,8 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   POST /checkout/sessions. Returns {sessionId, checkoutUrl, expiresAt}.
+     *   POST /checkout/sessions. Returns {sessionId, checkoutUrl, expiresAt}. With earn, the earn
+     *   choice is validated first (400/404/409/503) and credited when the payment completes.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Starts paying.
@@ -75,7 +77,7 @@ public class CheckoutController {
      */
     @PostMapping("/checkout/sessions")
     Checkout.Session create(@RequestHeader("X-Concierge") String marker, @RequestBody ItemsRequest request) {
-        return checkout.createSession(request.items(), request.redeemPoints());
+        return checkout.createSession(request.items(), request.redeemPoints(), request.earn());
     }
 
     /**

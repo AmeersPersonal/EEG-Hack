@@ -168,7 +168,27 @@ public class Checkout {
      * ============================================================================
      */
     public Session createSession(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
+        return createSession(items, redeemPoints, null);
+    }
+
+    /**
+     * ============================================================================
+     * @function: createSession (with earn)
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   As createSession, plus an optional Rewards.Earn checked before Bilt is called (400/404/409/
+     *   503 from Rewards.checkEarn) and stored with the purchase, so points are credited only when
+     *   the session reaches COMPLETED.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Pay for dinner at a partner and earn in the program you picked, once the payment goes through.
+     * ============================================================================
+     */
+    public Session createSession(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints,
+                                 Rewards.Earn earn) {
         rewards.quote(items, redeemPoints);
+        rewards.checkEarn(earn);
         List<Map<String, Object>> lines = new ArrayList<>();
         for (Rewards.Item item : items) {
             String title = item.description();
@@ -188,7 +208,7 @@ public class Checkout {
         Session session = new Session(sessionId, checkoutUrl, text(data, "expiresAt"));
         synchronized (sessions) {
             sessions.putIfAbsent(sessionId, new Status(sessionId, "OPEN", Instant.now()));
-            rewards.record(sessionId, items, redeemPoints);
+            rewards.record(sessionId, items, redeemPoints, earn);
             rewards.settle(sessionId, sessions.get(sessionId).status());
         }
         return session;
