@@ -13,6 +13,7 @@
 
 PRAGMA foreign_keys = ON;
 
+-- the exchange_* drops clear tables left in databases built by older seeds
 DROP TABLE IF EXISTS exchange_transactions;
 DROP TABLE IF EXISTS exchange_rates;
 DROP TABLE IF EXISTS loyalty_tiers;
@@ -92,11 +93,11 @@ INSERT INTO dining_partners (partner_id, name, city, state, venue, cuisine, poin
 -- Team loyalty points (SIMULATED)
 --
 -- LAVA is white-label: every team runs its own branded points currency,
--- ledger, tiers and rewards. Bilt runs one network-wide currency (Bilt
--- Points). These tables model converting team points into Bilt Points.
+-- ledger, tiers and rewards. Bilt runs its own separate currency (Bilt
+-- Points). The two programs are never converted into each other.
 --
--- MADE UP: every currency name, earn rule, tier, exchange rate, minimum,
--- cap and bonus below was invented for this demo. None of it is a real
+-- MADE UP: every currency name, earn rule, tier
+-- and bonus below was invented for this demo. None of it is a real
 -- team, LAVA or Bilt program or rate.
 --
 -- All point amounts are whole numbers (INTEGER). No floating point.
@@ -122,29 +123,6 @@ CREATE TABLE loyalty_tiers (
     UNIQUE (team, min_lifetime_points)
 );
 
--- MADE-UP EXCHANGE RATES. Not real LAVA, Bilt or team rates.
---   bilt_points = floor(team_points / team_points_per_bilt_point)
---   on the 1st of the month (UTC), add floor(bilt_points * rent_day_bonus_pct / 100)
--- min_exchange and daily_exchange_cap are in team points, per fan, per UTC day.
-CREATE TABLE exchange_rates (
-    team                        TEXT    PRIMARY KEY REFERENCES team_currencies (team),
-    team_points_per_bilt_point  INTEGER NOT NULL CHECK (team_points_per_bilt_point > 0),
-    min_exchange                INTEGER NOT NULL CHECK (min_exchange >= team_points_per_bilt_point),
-    daily_exchange_cap          INTEGER NOT NULL CHECK (daily_exchange_cap >= min_exchange),
-    rent_day_bonus_pct          INTEGER NOT NULL CHECK (rent_day_bonus_pct BETWEEN 0 AND 100)
-);
-
--- Completed team-points -> Bilt Points exchanges. The matching JSON ledger
--- entry carries the same id as exchange_id.
-CREATE TABLE exchange_transactions (
-    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-    bilt_member_id        TEXT    NOT NULL REFERENCES bilt_members (bilt_member_id),
-    lava_fan_id           TEXT    NOT NULL REFERENCES lava_fans (lava_fan_id),
-    team_points_spent     INTEGER NOT NULL CHECK (team_points_spent > 0),
-    bilt_points_received  INTEGER NOT NULL CHECK (bilt_points_received > 0),
-    created_at            TEXT    NOT NULL  -- ISO 8601 UTC
-);
-
 INSERT INTO team_currencies (team, currency_name, points_per_dollar, checkin_bonus, streak_bonus) VALUES
     ('Miami Heat',         'HeatPoints',    10, 250,  500),
     ('Dallas Mavericks',   'MavsPoints',    12, 100,  300),
@@ -164,15 +142,3 @@ INSERT INTO loyalty_tiers (team, tier_name, min_lifetime_points) VALUES
     ('Los Angeles Lakers', 'Sixth Man',          0),
     ('Los Angeles Lakers', 'Starting Five',   3000),
     ('Los Angeles Lakers', 'Banner Club',    12000);
-
--- MADE-UP rates (see note above).
-INSERT INTO exchange_rates (team, team_points_per_bilt_point, min_exchange, daily_exchange_cap, rent_day_bonus_pct) VALUES
-    ('Miami Heat',         4, 1000, 10000, 10),
-    ('Dallas Mavericks',   5,  500,  5000, 15),
-    ('New York Knicks',    3, 1500, 12000,  5),
-    ('Los Angeles Lakers', 6,  600,  6000, 20);
-
--- One past exchange (Knicks, 2026-12-05), mirrored by the exchange entry in
--- LVA-2003's JSON ledger (exchange_id 1).
-INSERT INTO exchange_transactions (id, bilt_member_id, lava_fan_id, team_points_spent, bilt_points_received, created_at) VALUES
-    (1, 'BLT-1003', 'LVA-2003', 1500, 500, '2026-12-05T21:14:00Z');

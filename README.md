@@ -31,7 +31,7 @@ Copy-Item .env.example .env      # macOS/Linux: cp .env.example .env
 | `BILT_CHECKOUT_CLIENT_SECRET` | Payments | From Bilt. |
 | `BILT_CHECKOUT_CUSTOMER_ID` | Optional | Customer id Bilt knows for this integration (default `eeg-hack-guest`). |
 | `BILT_CHECKOUT_WEBHOOK_PUBLIC_KEY` | Payment confirmation and rewards | `whpk_...` key from Bilt. |
-| `BILT_MCP_ALLOWED_TOOLS` | Optional | Extra Bilt tools to allow besides read-only ones. |
+| `BILT_MCP_ALLOWED_TOOLS` | Optional | Bilt tools to allow. `.env.example` lists the 65 read-only ones, which are also allowed when this is blank. |
 
 The app starts without these, but the feature that needs a setting will not work until it is filled in. Never commit `.env`.
 
@@ -84,14 +84,13 @@ Invoke-RestMethod http://localhost:8080/suggestions -Method Post -ContentType "a
 
 ## Demo data
 
-The fictional members, fans and team points in [`mock-data/`](mock-data/README.md) are served by the backend; nothing else needs to run. All of it is **simulated**.
+The fictional members, fans and team points in [`mock-data/`](mock-data/README.md) are served by the backend; nothing else needs to run. All of it is **simulated**. Bilt Points and LAVA team points are separate programs and are never converted into each other.
 
 ```powershell
 $b = "http://localhost:8080"; $h = @{"X-Concierge"="1"}
 Invoke-RestMethod $b/demo/fans/LVA-2001/points
-# Jordan (BLT-1004) has not linked yet: link, then exchange
+# Jordan (BLT-1004) has not linked yet: link, then check in
 Invoke-RestMethod $b/demo/links -Method Post -Headers $h -ContentType "application/json" -Body '{"biltMemberId":"BLT-1004","lavaFanId":"LVA-2004","consentScope":"full"}'
-Invoke-RestMethod $b/demo/exchanges -Method Post -Headers $h -ContentType "application/json" -Body '{"biltMemberId":"BLT-1004","lavaFanId":"LVA-2004","teamPoints":1200}'
 Invoke-RestMethod $b/demo/fans/LVA-2004/checkins -Method Post -Headers $h -ContentType "application/json" -Body '{"venue":"Crypto.com Arena"}'
 ```
 
@@ -114,8 +113,8 @@ To reset before a demo, stop the server, run `Remove-Item mock-data\bilt_identit
 | `POST /webhooks/bilt` | Payment events from Bilt |
 | `GET /gaps` | Missing capabilities found so far |
 | `GET /demo/members/{id}/fan`, `POST /demo/links` | Demo account linking |
-| `GET /demo/fans/{id}`, `.../points`, `.../rewards`, `.../exchange-preview?teamPoints=N` | Demo fan data |
-| `POST /demo/exchanges`, `POST /demo/fans/{id}/checkins` | Demo exchange and check-in |
+| `GET /demo/fans/{id}`, `.../points`, `.../rewards` | Demo fan data |
+| `POST /demo/fans/{id}/checkins` | Demo check-in |
 | `GET /demo/teams/{team}/offers` | Demo team perks |
 
 The `POST /checkout/...` and `POST /demo/...` endpoints require an `X-Concierge` header (any value).

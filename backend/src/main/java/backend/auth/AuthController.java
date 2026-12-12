@@ -10,6 +10,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -18,6 +21,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import jakarta.annotation.PreDestroy;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,7 +36,8 @@ import org.springframework.web.server.ResponseStatusException;
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
  *   OAuth 2.0 authorization-code + PKCE (S256) sign-in. Runs a loopback-only callback listener
- *   on port 45454 (the redirect URI Bilt registered) only while a sign-in is pending.
+ *   on port 45454 (the redirect URI Bilt registered) only while a sign-in is pending. At most one
+ *   sign-in is pending; it ends on the matching callback, on sign-out, or 10 minutes after it began.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   "Sign in with Bilt": the member approves on Bilt's own page; we never see their password.
@@ -42,39 +47,61 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthController {
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Duration PENDING_LIFETIME = Duration.ofMinutes(10);
 
     private final TokenManager tokens;
     private final URI authorizationEndpoint;
     private final String clientId;
     private final String scope;
     private final int callbackPort;
+    private final Clock clock;
 
     private HttpServer callbackServer;
     private String pendingState;
     private String pendingVerifier;
+    private Instant pendingUntil;
 
     /**
      * ============================================================================
-     * @function: AuthController
+     * @function: AuthController (Spring)
      * @module: auth
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Constructor injection of OIDC settings.
+     *   Constructor injection of OIDC settings, with the system clock.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Wiring only.
      * ============================================================================
      */
+    @Autowired
     AuthController(TokenManager tokens,
                    @Value("${bilt.oidc.authorization-endpoint}") URI authorizationEndpoint,
                    @Value("${bilt.oidc.client-id}") String clientId,
                    @Value("${bilt.oidc.scope}") String scope,
                    @Value("${bilt.oidc.callback-port}") int callbackPort) {
+        this(tokens, authorizationEndpoint, clientId, scope, callbackPort, Clock.systemUTC());
+    }
+
+    /**
+     * ============================================================================
+     * @function: AuthController (testable)
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Same, with an explicit clock.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Lets tests prove that an abandoned sign-in expires.
+     * ============================================================================
+     */
+    AuthController(TokenManager tokens, URI authorizationEndpoint, String clientId, String scope,
+                   int callbackPort, Clock clock) {
         this.tokens = tokens;
         this.authorizationEndpoint = authorizationEndpoint;
         this.clientId = clientId;
         this.scope = scope;
         this.callbackPort = callbackPort;
+        this.clock = clock;
     }
 
     /**
@@ -83,7 +110,10 @@ public class AuthController {
      * @module: auth
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   GET /auth/login. Creates state and verifier, starts the listener, returns the Bilt URL.
+     *   GET /auth/login. Starts the listener and returns the Bilt URL. While a sign-in is pending
+     *   the URL is the same on every call, so a repeat call (or another website's GET) cannot break
+     *   an open Bilt tab; otherwise creates a new state and verifier. Repeats do not extend the
+     *   10-minute lifetime.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Gives the member the link to sign in.
@@ -91,9 +121,12 @@ public class AuthController {
      */
     @GetMapping("/auth/login")
     synchronized Map<String, String> login() {
-        pendingState = randomUrlSafe();
-        pendingVerifier = randomUrlSafe();
         startCallbackServer();
+        if (!pending()) {
+            pendingState = randomUrlSafe();
+            pendingVerifier = randomUrlSafe();
+            pendingUntil = clock.instant().plus(PENDING_LIFETIME);
+        }
         String url = authorizationEndpoint + "?response_type=code"
                 + "&client_id=" + encode(clientId)
                 + "&redirect_uri=" + encode(redirectUri())
@@ -127,16 +160,36 @@ public class AuthController {
      * @module: auth
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   POST /auth/logout. Clears in-memory tokens (does not revoke them at Bilt).
+     *   POST /auth/logout. Cancels any pending sign-in, so an open Bilt tab cannot sign back in,
+     *   then clears in-memory tokens (does not revoke them at Bilt). Waits for a code exchange
+     *   already running, and signs that out too.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Signs the member out of the concierge.
      * ============================================================================
      */
     @PostMapping("/auth/logout")
-    Map<String, Boolean> logout() {
+    synchronized Map<String, Boolean> logout() {
+        stopCallbackServer();
         tokens.signOut();
         return Map.of("signedIn", false);
+    }
+
+    /**
+     * ============================================================================
+     * @function: pending
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   True while a sign-in has been started, not finished or cancelled, and is within its
+     *   lifetime. Callers hold this object's lock.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Is a sign-in still waiting for the member? A forgotten one stops counting.
+     * ============================================================================
+     */
+    private boolean pending() {
+        return pendingState != null && clock.instant().isBefore(pendingUntil);
     }
 
     /**
@@ -216,7 +269,9 @@ public class AuthController {
      * @module: auth
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Binds 127.0.0.1 if not already listening. 500 if the port is taken.
+     *   Binds 127.0.0.1 if not already listening. 500 if the port is taken. Requests run on their
+     *   own threads: stop() waits for the dispatcher thread, so a callback waiting for this object's
+     *   lock on that thread would deadlock a sign-out.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Waits for the member to finish signing in.
@@ -230,6 +285,7 @@ public class AuthController {
             InetAddress loopback = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
             callbackServer = HttpServer.create(new InetSocketAddress(loopback, callbackPort), 0);
             callbackServer.createContext("/callback", this::handleCallback);
+            callbackServer.setExecutor(task -> new Thread(task, "sign-in-callback").start());
             callbackServer.start();
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
@@ -244,7 +300,9 @@ public class AuthController {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Verifies state, exchanges the code, replies with plain text, then stops the listener.
-     *   A wrong state is rejected and the pending sign-in stays open.
+     *   A matching state ends the pending sign-in before the exchange, so it is used once even if
+     *   the exchange fails. A wrong state is rejected and the pending sign-in stays open. An expired
+     *   state is rejected.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Confirms to the member that sign-in worked.
@@ -262,19 +320,20 @@ public class AuthController {
         int status = 400;
         String message = "Sign-in failed. Start again at /auth/login.";
         boolean done = false;
-        if (pendingState != null && pendingState.equals(query.get("state"))) {
+        if (pending() && pendingState.equals(query.get("state"))) {
             done = true;
+            String verifier = pendingVerifier;
+            pendingState = null;
+            pendingVerifier = null;
             if (query.containsKey("code")) {
                 try {
-                    tokens.exchangeCode(query.get("code"), pendingVerifier, redirectUri());
+                    tokens.exchangeCode(query.get("code"), verifier, redirectUri());
                     status = 200;
                     message = "Signed in to Bilt. You can close this tab.";
                 } catch (ResponseStatusException e) {
                     message = String.valueOf(e.getReason());
                 }
             }
-            pendingState = null;
-            pendingVerifier = null;
         }
         byte[] body = message.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
@@ -292,7 +351,7 @@ public class AuthController {
      * @module: auth
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Closes the listener; also runs at shutdown.
+     *   Forgets any pending sign-in and closes the listener; also runs at shutdown.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Closes the sign-in door once it is no longer needed.
@@ -300,6 +359,8 @@ public class AuthController {
      */
     @PreDestroy
     synchronized void stopCallbackServer() {
+        pendingState = null;
+        pendingVerifier = null;
         if (callbackServer != null) {
             callbackServer.stop(0);
             callbackServer = null;

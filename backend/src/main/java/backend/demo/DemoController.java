@@ -10,9 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 import com.example.lavamock.LavaService;
 
@@ -26,7 +24,7 @@ import com.example.lavamock.LavaService;
  *   lava-mock envelope (status, data_notice); errors map to 4xx/5xx.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   What the demo app calls to show fans, perks, team points and exchanges.
+ *   What the demo app calls to show fans, perks, and team points.
  * ============================================================================
  */
 @RestController
@@ -78,21 +76,6 @@ public class DemoController {
      * ============================================================================
      */
     record CheckinRequest(String venue) {
-    }
-
-    /**
-     * ============================================================================
-     * @function: ExchangeRequest
-     * @module: demo
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Body of POST /demo/exchanges.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   How many team points to convert.
-     * ============================================================================
-     */
-    record ExchangeRequest(String biltMemberId, String lavaFanId, Long teamPoints) {
     }
 
     /**
@@ -172,7 +155,7 @@ public class DemoController {
      * @module: demo
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   POST /demo/fans/{id}/checkins.
+     *   POST /demo/fans/{id}/checkins. 400 for a missing venue or one over 200 characters.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   "I am at the game": unlocked perks and a nearby restaurant.
@@ -221,47 +204,6 @@ public class DemoController {
 
     /**
      * ============================================================================
-     * @function: preview
-     * @module: demo
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   GET /demo/fans/{id}/exchange-preview?teamPoints=N. Read-only.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Shows the Bilt Points before deciding.
-     * ============================================================================
-     */
-    @GetMapping("/demo/fans/{fanId}/exchange-preview")
-    ResponseEntity<Map<String, Object>> preview(@PathVariable String fanId, @RequestParam long teamPoints) {
-        return reply(s -> s.teamPoints().previewExchange(fanId, teamPoints));
-    }
-
-    /**
-     * ============================================================================
-     * @function: exchange
-     * @module: demo
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   POST /demo/exchanges. All or nothing; 409 when consent, limits or balance block it.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Turns team points into Bilt Points (simulated).
-     * ============================================================================
-     */
-    @PostMapping("/demo/exchanges")
-    ResponseEntity<Map<String, Object>> exchange(@RequestHeader("X-Concierge") String marker,
-                                                 @RequestBody ExchangeRequest request) {
-        require(request.biltMemberId(), "biltMemberId");
-        require(request.lavaFanId(), "lavaFanId");
-        if (request.teamPoints() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "teamPoints is required");
-        }
-        return reply(s -> s.teamPoints().exchangeTeamPoints(request.biltMemberId(), request.lavaFanId(),
-                request.teamPoints()));
-    }
-
-    /**
-     * ============================================================================
      * @function: require
      * @module: demo
      * ----------------------------------------------------------------------------
@@ -293,8 +235,7 @@ public class DemoController {
         HttpStatus status = !"error".equals(result.get("status")) ? HttpStatus.OK
                 : switch (String.valueOf(result.get("reason"))) {
                     case "member_not_found", "fan_not_found" -> HttpStatus.NOT_FOUND;
-                    case "invalid_scope", "invalid_amount", "missing_argument" -> HttpStatus.BAD_REQUEST;
-                    case "exchange_failed" -> HttpStatus.INTERNAL_SERVER_ERROR;
+                    case "invalid_scope", "invalid_venue", "missing_argument" -> HttpStatus.BAD_REQUEST;
                     default -> HttpStatus.CONFLICT;
                 };
         return ResponseEntity.status(status).body(result);

@@ -14,7 +14,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +52,7 @@ public class Checkout {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Logger log = LoggerFactory.getLogger(Checkout.class);
     private static final String SESSIONS_PATH = "/partner/checkout/v1/checkout-sessions";
+    private static final long HELD_WAIT_SECONDS = 3;
 
     /**
      * ============================================================================
@@ -85,7 +92,8 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Last known status (OPEN, COMPLETED, CANCELLED, EXPIRED, FAILED, REVERSED) and its event time.
+     *   Last known status (OPEN, COMPLETED, CANCELLED, EXPIRED, FAILED, REVERSED) and updatedAt: when
+     *   the session was created while OPEN, then the time of the event or status read that changed it.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Where the payment stands.
@@ -103,6 +111,9 @@ public class Checkout {
     private final String clientSecret;
     private final String customerId;
     private final Map<String, Instant> lastRead = new ConcurrentHashMap<>();
+    private final Map<String, CompletableFuture<Void>> rechecks = new ConcurrentHashMap<>();
+    private final ExecutorService recheckPool = Executors.newFixedThreadPool(8,
+            Thread.ofPlatform().daemon().name("checkout-recheck-", 0).factory());
 
     private final Rewards rewards;
     private String accessToken;
@@ -148,8 +159,9 @@ public class Checkout {
      * [DEV SUMMARY]:
      *   Validates the items and points, then POSTs /partner/checkout/v1/checkout-sessions with a new
      *   orderId and Idempotency-Key, both reused for up to 2 retries on 429/502/503/504. Line items
-     *   carry full prices: redeemed points exist only in the local ledger. 400 bad items, 409 too few
-     *   points.
+     *   carry full prices: redeemed points exist only in the local ledger. Stores the session as OPEN
+     *   at the current time, unless a webhook already recorded it. 400 bad items, 409 too few points,
+     *   502 unreadable reply (nothing is stored or recorded).
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Starts a payment for exactly these items, without ever creating it twice.
@@ -170,12 +182,12 @@ public class Checkout {
         }
         String body = JSON.writeValueAsString(Map.of("integratorCustomerId", customerId,
                 "orderId", "order_" + UUID.randomUUID(), "lineItems", lines));
-        JsonNode data = exchange(SESSIONS_PATH, body, UUID.randomUUID().toString()).required("data");
-        String sessionId = data.required("sessionId").asString();
-        String checkoutUrl = pageUrl.resolve(encode(sessionId)) + "#launchCode=" + data.required("launchCode").asString();
-        Session session = new Session(sessionId, checkoutUrl, data.required("expiresAt").asString());
+        JsonNode data = exchange(SESSIONS_PATH, body, UUID.randomUUID().toString()).path("data");
+        String sessionId = text(data, "sessionId");
+        String checkoutUrl = pageUrl.resolve(encode(sessionId)) + "#launchCode=" + text(data, "launchCode");
+        Session session = new Session(sessionId, checkoutUrl, text(data, "expiresAt"));
         synchronized (sessions) {
-            sessions.putIfAbsent(sessionId, new Status(sessionId, "OPEN", Instant.EPOCH));
+            sessions.putIfAbsent(sessionId, new Status(sessionId, "OPEN", Instant.now()));
             rewards.record(sessionId, items, redeemPoints);
             rewards.settle(sessionId, sessions.get(sessionId).status());
         }
@@ -204,8 +216,8 @@ public class Checkout {
         }
         lastRead.put(sessionId, now);
         try {
-            String remote = exchange(SESSIONS_PATH + "/" + encode(sessionId), null, null)
-                    .required("data").required("status").asString();
+            String remote = text(exchange(SESSIONS_PATH + "/" + encode(sessionId), null, null).path("data"),
+                    "status");
             switch (remote) {
                 case "COMPLETED", "CAPTURED" -> apply(sessionId, "COMPLETED", now);
                 case "CANCELLED", "EXPIRED", "FAILED", "REVERSED" -> apply(sessionId, remote, now);
@@ -213,10 +225,44 @@ public class Checkout {
                     // still open
                 }
             }
-        } catch (ResponseStatusException | JacksonException e) {
+        } catch (ResponseStatusException e) {
             log.warn("Could not read checkout session {}: {}", sessionId, e.getMessage());
         }
         return status(sessionId);
+    }
+
+    /**
+     * ============================================================================
+     * @function: refreshHeld
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Runs refresh for every OPEN session holding redeemed points, up to 8 at a time, and waits
+     *   at most 3s for all of them. Slower reads carry on and settle the ledger when they answer; a
+     *   session with a read still in flight is not given a second one. Holds no lock while calling
+     *   Rewards, refresh or waiting. Never throws for a failed read.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Gets your points back from payments you walked away from, without leaving you waiting.
+     * ============================================================================
+     */
+    void refreshHeld() {
+        List<CompletableFuture<Void>> reads = new ArrayList<>();
+        for (String sessionId : rewards.heldSessions()) {
+            CompletableFuture<Void> read = rechecks.computeIfAbsent(sessionId,
+                    id -> CompletableFuture.runAsync(() -> refresh(id), recheckPool));
+            read.whenComplete((done, error) -> rechecks.remove(sessionId, read));
+            reads.add(read);
+        }
+        try {
+            CompletableFuture.allOf(reads.toArray(CompletableFuture[]::new)).get(HELD_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            // slow Bilt: answer now, the reads finish in the background
+        } catch (ExecutionException e) {
+            log.warn("Could not re-check a held checkout session: {}", e.getCause().getClass().getSimpleName());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -247,8 +293,10 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Records a verified transition. Ignores older events; REVERSED is never overwritten and
-     *   COMPLETED only moves to REVERSED. Accepted transitions settle the rewards ledger.
+     *   Records a verified transition. An OPEN session accepts it whatever its time: that time is our
+     *   clock at creation, not an event, and Bilt's may be earlier. Once a status is final, older
+     *   events are ignored; REVERSED is never overwritten and COMPLETED only moves to REVERSED.
+     *   Accepted transitions settle the rewards ledger.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   A late or repeated message can't undo a payment's real state.
@@ -257,7 +305,7 @@ public class Checkout {
     void apply(String sessionId, String status, Instant at) {
         synchronized (sessions) {
             Status current = sessions.get(sessionId);
-            if (current != null && (at.isBefore(current.updatedAt())
+            if (current != null && !current.status().equals("OPEN") && (at.isBefore(current.updatedAt())
                     || current.status().equals("REVERSED")
                     || (current.status().equals("COMPLETED") && !status.equals("REVERSED")))) {
                 return;
@@ -323,15 +371,18 @@ public class Checkout {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   client_credentials grant without a scope (Bilt binds it to the client), cached until 1 minute
-     *   before expiry.
+     *   before expiry. 502 unreadable reply, nothing cached. The lock covers only the cached fields,
+     *   never the request, so callers that find the token expired at once may each fetch one.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Proves to Bilt that the request comes from our server.
      * ============================================================================
      */
-    private synchronized String accessToken() {
-        if (accessToken != null && Instant.now().isBefore(accessTokenExpiresAt)) {
-            return accessToken;
+    private String accessToken() {
+        synchronized (this) {
+            if (accessToken != null && Instant.now().isBefore(accessTokenExpiresAt)) {
+                return accessToken;
+            }
         }
         if (clientId.isBlank() || clientSecret.isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -346,10 +397,13 @@ public class Checkout {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Bilt rejected the checkout credentials (HTTP " + response.statusCode() + ").");
         }
-        JsonNode json = JSON.readTree(response.body());
-        accessToken = json.required("access_token").asString();
-        accessTokenExpiresAt = Instant.now().plusSeconds(json.path("expires_in").asLong(900) - 60);
-        return accessToken;
+        JsonNode json = parse(response.body());
+        String token = text(json, "access_token");
+        synchronized (this) {
+            accessToken = token;
+            accessTokenExpiresAt = Instant.now().plusSeconds(json.path("expires_in").asLong(900) - 60);
+        }
+        return token;
     }
 
     /**
@@ -359,7 +413,8 @@ public class Checkout {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Authenticated partner-gateway call: POST with a body, GET when body is null. POSTs retry on
-     *   429/502/503/504 with the same key. Passes through Bilt's error code.
+     *   429/502/503/504 with the same key. Passes through Bilt's error code. A success reply that is
+     *   not JSON is a 502.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   One request to Bilt's payment service.
@@ -378,7 +433,7 @@ public class Checkout {
             HttpResponse<String> response = send(request);
             int status = response.statusCode();
             if (status < 300) {
-                return JSON.readTree(response.body());
+                return parse(response.body());
             }
             boolean retryable = status == 429 || (status >= 502 && status <= 504);
             if (retryable && idempotencyKey != null && attempt < 2) {
@@ -423,6 +478,63 @@ public class Checkout {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Interrupted.", e);
         }
+    }
+
+    /**
+     * ============================================================================
+     * @function: parse
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Reads a success reply as JSON; anything else is a 502. The parser's error is dropped on
+     *   purpose: its message quotes the reply, which can hold a launch code or token.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   A garbled answer becomes a clear error that gives nothing away.
+     * ============================================================================
+     */
+    private static JsonNode parse(String body) {
+        try {
+            return JSON.readTree(body);
+        } catch (JacksonException ignored) {
+            throw unreadable();
+        }
+    }
+
+    /**
+     * ============================================================================
+     * @function: text
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   A field the reply must have, as text. Missing, null, blank, an object or an array is a 502.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   An incomplete answer is never treated as a payment.
+     * ============================================================================
+     */
+    private static String text(JsonNode node, String field) {
+        String value = node.path(field).asString("");
+        if (value.isBlank()) {
+            throw unreadable();
+        }
+        return value;
+    }
+
+    /**
+     * ============================================================================
+     * @function: unreadable
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   502 with a fixed reason and no cause, so no part of the reply reaches a response or a log.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Says the payment service answered with something we could not use.
+     * ============================================================================
+     */
+    private static ResponseStatusException unreadable() {
+        return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Bilt Checkout sent an unreadable reply.");
     }
 
     /**

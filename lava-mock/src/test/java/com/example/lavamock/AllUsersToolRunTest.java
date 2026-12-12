@@ -67,7 +67,7 @@ class AllUsersToolRunTest {
     @Test
     void runsEveryToolForAllFourUsers() {
         assertEquals(List.of("get_fan_profile", "get_team_offers", "get_linked_fan", "link_accounts", "record_checkin",
-                "get_team_points", "get_rewards_catalog", "preview_exchange", "exchange_team_points"),
+                "get_team_points", "get_rewards_catalog"),
                 List.copyOf(tools.keySet()));
         tools.values().forEach(t -> assertTrue(t.tool().description().startsWith("SIMULATED"), t.tool().name()));
 
@@ -114,11 +114,13 @@ class AllUsersToolRunTest {
         Map<?, ?> dal = (Map<?, ?>) call("record_checkin",
                 Map.of("lava_fan_id", "LVA-2002", "venue", "American Airlines Center")).get("bilt_rewards");
         assertEquals(true, dal.get("eligible"));
+        assertEquals(List.of("BILT", "LAVA"), pointsOptions("LVA-2002", "American Airlines Center"));
 
         // LA before linking: not eligible.
         Map<?, ?> laBefore = (Map<?, ?>) call("record_checkin",
                 Map.of("lava_fan_id", "LVA-2004", "venue", "Crypto.com Arena")).get("bilt_rewards");
         assertEquals("not_linked", laBefore.get("reason"));
+        assertEquals(List.of("LAVA"), pointsOptions("LVA-2004", "Crypto.com Arena"));
 
         // LA links with profile_only: still not eligible for check-in based rewards.
         call("link_accounts", Map.of("bilt_member_id", "BLT-1004", "lava_fan_id", "LVA-2004",
@@ -206,6 +208,11 @@ class AllUsersToolRunTest {
         System.out.println("\n>>> " + tool + " " + args + (Boolean.TRUE.equals(result.isError()) ? "  [isError]" : ""));
         System.out.println(text);
         return (Map<String, Object>) result.structuredContent();
+    }
+
+    private Object pointsOptions(String fan, String venue) {
+        Map<?, ?> checkin = call("record_checkin", Map.of("lava_fan_id", fan, "venue", venue));
+        return ((Map<?, ?>) checkin.get("points_choice")).get("options");
     }
 
     private int qualifyingCount(String fan, String venue) {

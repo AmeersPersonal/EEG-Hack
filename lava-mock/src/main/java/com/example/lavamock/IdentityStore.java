@@ -21,11 +21,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.LongConsumer;
 
 /**
  * SQL side (SQLite): Bilt members, LAVA fan identities, consent links, dining partners, and the
- * made-up team-points tables (currencies, tiers, exchange rates, exchange transactions).
+ * made-up team-points tables (currencies and tiers).
  *
  * <p>Opens a fresh connection per call. SQLite enforces foreign keys per connection, so every
  * connection runs {@code PRAGMA foreign_keys = ON}.
@@ -130,84 +129,20 @@ public class IdentityStore {
         }
     }
 
-    // ------------------------------------------------------------------ team points (made-up rates)
+    // ------------------------------------------------------------------ team points (made-up rules)
 
-    /** A team's currency, earn rules and exchange rate (team_currencies JOIN exchange_rates). */
+    /** A team's currency and earn rules. */
     public Optional<Map<String, Object>> findTeamProgram(String team) {
         return queryOne("""
-                SELECT c.team, c.currency_name, c.points_per_dollar, c.checkin_bonus, c.streak_bonus,
-                       r.team_points_per_bilt_point, r.min_exchange, r.daily_exchange_cap, r.rent_day_bonus_pct
-                FROM team_currencies c JOIN exchange_rates r ON r.team = c.team
-                WHERE c.team = ?""", team);
+                SELECT team, currency_name, points_per_dollar, checkin_bonus, streak_bonus
+                FROM team_currencies
+                WHERE team = ?""", team);
     }
 
     /** The team's fan tiers, lowest first. */
     public List<Map<String, Object>> loyaltyTiers(String team) {
         return query("SELECT tier_name, min_lifetime_points FROM loyalty_tiers WHERE team = ? "
                 + "ORDER BY min_lifetime_points", team);
-    }
-
-    /** Team points this fan already exchanged on the given UTC date (YYYY-MM-DD). */
-    public long teamPointsExchangedOn(String lavaFanId, String utcDate) {
-        Object n = query("SELECT COALESCE(SUM(team_points_spent), 0) AS n FROM exchange_transactions "
-                + "WHERE lava_fan_id = ? AND substr(created_at, 1, 10) = ?", lavaFanId, utcDate).get(0).get("n");
-        return ((Number) n).longValue();
-    }
-
-    /**
-     * Records an exchange in one SQL transaction: inserts the {@code exchange_transactions} row,
-     * credits {@code bilt_members.points_balance}, then runs {@code beforeCommit} with the new id
-     * (the caller writes the JSON ledger there) and commits. If anything throws, including
-     * {@code beforeCommit} or the commit itself, the SQL changes are rolled back and the exception
-     * is rethrown. Undoing a JSON write that already happened is the caller's job.
-     *
-     * @return the new exchange id
-     */
-    public long recordExchange(String biltMemberId, String lavaFanId, long teamPointsSpent, long biltPointsReceived,
-            String createdAt, LongConsumer beforeCommit) throws SQLException {
-        try (Connection c = connect()) {
-            c.setAutoCommit(false);
-            try {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO exchange_transactions (bilt_member_id, lava_fan_id, team_points_spent, "
-                                + "bilt_points_received, created_at) VALUES (?, ?, ?, ?, ?)")) {
-                    ps.setString(1, biltMemberId);
-                    ps.setString(2, lavaFanId);
-                    ps.setLong(3, teamPointsSpent);
-                    ps.setLong(4, biltPointsReceived);
-                    ps.setString(5, createdAt);
-                    ps.executeUpdate();
-                }
-                long id;
-                try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT last_insert_rowid()")) {
-                    rs.next();
-                    id = rs.getLong(1);
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE bilt_members SET points_balance = points_balance + ? WHERE bilt_member_id = ?")) {
-                    ps.setLong(1, biltPointsReceived);
-                    ps.setString(2, biltMemberId);
-                    if (ps.executeUpdate() != 1) {
-                        throw new SQLException("No Bilt member " + biltMemberId + " to credit");
-                    }
-                }
-                beforeCommit.accept(id);
-                commit(c);
-                return id;
-            } catch (SQLException | RuntimeException e) {
-                try {
-                    c.rollback();
-                } catch (SQLException rollbackFailure) {
-                    e.addSuppressed(rollbackFailure);
-                }
-                throw e;
-            }
-        }
-    }
-
-    /** Commit step, separate so tests can simulate a commit failure. */
-    protected void commit(Connection c) throws SQLException {
-        c.commit();
     }
 
     /** Generic read helper (also used by tests for integrity checks). */

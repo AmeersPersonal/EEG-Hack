@@ -1,6 +1,7 @@
 package backend.mcp;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -46,6 +48,7 @@ public class BiltConnector {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PROTOCOL_VERSION = "2025-06-18";
+    private static final String UNREADABLE = "Bilt MCP sent an unreadable reply.";
 
     /**
      * ============================================================================
@@ -159,7 +162,7 @@ public class BiltConnector {
         int hidden = 0;
         String cursor = null;
         do {
-            JsonNode result = rpc("tools/list", cursor == null ? Map.of() : Map.of("cursor", cursor));
+            JsonNode result = rpcInSession("tools/list", cursor == null ? Map.of() : Map.of("cursor", cursor));
             for (JsonNode tool : result.path("tools")) {
                 String name = tool.path("name").asString("");
                 boolean readOnly = tool.path("annotations").path("readOnlyHint").asBoolean(false);
@@ -209,7 +212,7 @@ public class BiltConnector {
         if (cached != null) {
             return cached;
         }
-        JsonNode result = rpc("tools/call", Map.of("name", name, "arguments", arguments));
+        JsonNode result = rpcInSession("tools/call", Map.of("name", name, "arguments", arguments));
         StringBuilder text = new StringBuilder();
         for (JsonNode block : result.path("content")) {
             if ("text".equals(block.path("type").asString(""))) {
@@ -234,6 +237,7 @@ public class BiltConnector {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Drops state if the sign-in generation changed, then runs initialize + notifications/initialized.
+     *   initialize never carries a session id, even one left by a handshake that failed half way.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Opens a fresh, private connection for the signed-in member.
@@ -245,6 +249,7 @@ public class BiltConnector {
             reset();
         }
         if (!initialized) {
+            sessionId = null;
             rpc("initialize", Map.of("protocolVersion", PROTOCOL_VERSION, "capabilities", Map.of(),
                     "clientInfo", Map.of("name", "eeg-hack-concierge", "version", "0.1.0")));
             send(Map.of("jsonrpc", "2.0", "method", "notifications/initialized"), null);
@@ -273,11 +278,41 @@ public class BiltConnector {
 
     /**
      * ============================================================================
+     * @function: rpcInSession
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   rpc() that survives an expired session. If a request that carried Mcp-Session-Id gets 404,
+     *   which MCP Streamable HTTP defines as session gone and request not processed, it runs the
+     *   handshake again and sends the request once more. A second failure propagates. Every message
+     *   of the retry passes the rate limiter.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   If Bilt has timed the connection out, reconnects and asks again, so the member never notices.
+     * ============================================================================
+     */
+    private JsonNode rpcInSession(String method, Map<String, ?> params) {
+        boolean carriedSession = sessionId != null;
+        try {
+            return rpc(method, params);
+        } catch (ResponseStatusException e) {
+            // Only a 404 makes send() drop an initialized session.
+            if (!carriedSession || initialized) {
+                throw e;
+            }
+            ensureSession();
+            return rpc(method, params);
+        }
+    }
+
+    /**
+     * ============================================================================
      * @function: rpc
      * @module: mcp
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   One JSON-RPC request; returns "result" or throws 502 with the server's error message.
+     *   One JSON-RPC request; returns "result" or throws 502 with the server's error message. A reply
+     *   with neither (empty body, other JSON) is unreadable, not an empty answer.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   One question to Bilt.
@@ -290,6 +325,9 @@ public class BiltConnector {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Bilt MCP error: " + reply.path("error").path("message").asString("unknown"));
         }
+        if (!reply.has("result")) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, UNREADABLE);
+        }
         return reply.path("result");
     }
 
@@ -299,7 +337,9 @@ public class BiltConnector {
      * @module: mcp
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Rate-limited POST with bearer token. 429 when limited; a 404 drops the session for next time.
+     *   Rate-limited POST with bearer token. 429 when limited; a 404 drops the session (see
+     *   rpcInSession).
+     *   A non-JSON reply or a connection lost mid-response is a 502 whose reason holds none of the body.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   The only door to Bilt member data.
@@ -342,6 +382,8 @@ public class BiltConnector {
             }
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not reach Bilt MCP.", e);
+        } catch (UncheckedIOException | JacksonException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, UNREADABLE, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Interrupted.", e);

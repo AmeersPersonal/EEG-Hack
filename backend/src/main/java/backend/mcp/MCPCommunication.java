@@ -68,6 +68,22 @@ public class MCPCommunication {
                          Instant retrievedAt) {
     }
 
+    /**
+     * ============================================================================
+     * @function: Toolbox
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   The tools available now. biltUnreachable is true when the member was signed in but the Bilt
+     *   tools could not be listed, so only the mock tools are in the list.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   What can be looked up, and whether the Bilt account is temporarily out of reach.
+     * ============================================================================
+     */
+    public record Toolbox(List<BiltConnector.McpTool> tools, boolean biltUnreachable) {
+    }
+
     private final BiltConnector bilt;
     private final TokenManager tokens;
     private final DemoData lava;
@@ -98,16 +114,29 @@ public class MCPCommunication {
      * @module: mcp
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Bilt tools when signed in, plus the LAVA mock tools.
+     *   Bilt tools when signed in, plus the LAVA mock tools. Never throws for a Bilt failure (down,
+     *   HTTP error, rate limit, unreadable reply, rejected sign-in): it returns the mock tools,
+     *   flags biltUnreachable and records gap mcp.tools-unavailable.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   What can be looked up right now.
+     *   What can be looked up right now. A Bilt outage does not take the concierge down.
      * ============================================================================
      */
-    public List<BiltConnector.McpTool> tools() {
-        List<BiltConnector.McpTool> tools = new ArrayList<>(tokens.signedIn() ? bilt.listTools() : List.of());
+    public Toolbox tools() {
+        List<BiltConnector.McpTool> tools = new ArrayList<>();
+        boolean unreachable = false;
+        if (tokens.signedIn()) {
+            try {
+                tools.addAll(bilt.listTools());
+            } catch (RuntimeException e) {
+                // Broad on purpose: an unexpected tool schema, say, must not fail the chat either.
+                unreachable = true;
+                gaps.record("mcp.tools-unavailable", "mcp",
+                        "Bilt MCP tools could not be listed; the chat answered without them.");
+            }
+        }
         tools.addAll(lava.tools());
-        return List.copyOf(tools);
+        return new Toolbox(List.copyOf(tools), unreachable);
     }
 
     /**

@@ -259,6 +259,27 @@ public class Rewards {
 
     /**
      * ============================================================================
+     * @function: heldSessions
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Snapshot of the session ids whose OPEN purchase holds redeemed points. Returns a copy so
+     *   the caller can ask Checkout about them without holding this lock.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Which unfinished payments are sitting on your points.
+     * ============================================================================
+     */
+    synchronized List<String> heldSessions() {
+        return purchases.values().stream()
+                .filter(purchase -> purchase.status().equals("OPEN")
+                        && purchase.shares().values().stream().anyMatch(share -> share.pointsRedeemed() > 0))
+                .map(Purchase::sessionId)
+                .toList();
+    }
+
+    /**
+     * ============================================================================
      * @function: accounts
      * @module: checkout
      * ----------------------------------------------------------------------------

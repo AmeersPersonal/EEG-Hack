@@ -65,4 +65,35 @@ class RewardsTest {
         assertEquals(new Account(100, 5000), rewards.accounts().get(Partner.LAVA));
         assertEquals(new Account(0, 0), rewards.accounts().get(Partner.BILT));
     }
+
+    /**
+     * ============================================================================
+     * @function: memberChoosesProgramOnOverlap
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   With points in both programs, the same dinner is bought under each one; only the chosen
+     *   program's balance changes.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The member picks which points to use, and the other points stay put.
+     * ============================================================================
+     */
+    @Test
+    void memberChoosesProgramOnOverlap() {
+        for (Partner chosen : Partner.values()) {
+            Rewards rewards = new Rewards(1, 1, 1);
+            Partner other = chosen == Partner.BILT ? Partner.LAVA : Partner.BILT;
+            rewards.record("seed", List.of(new Item(Partner.BILT, "Rent", 5000),
+                    new Item(Partner.LAVA, "Ticket", 5000)), null);
+            rewards.settle("seed", "COMPLETED");
+            Account untouched = rewards.accounts().get(other);
+
+            rewards.record("dinner", List.of(new Item(chosen, "Game-day dinner", 3000)), Map.of(chosen, 50L));
+            rewards.settle("dinner", "COMPLETED");
+
+            assertEquals(new Account(29, 7950), rewards.accounts().get(chosen));
+            assertEquals(untouched, rewards.accounts().get(other));
+        }
+    }
 }

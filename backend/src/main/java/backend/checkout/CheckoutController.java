@@ -118,14 +118,17 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   GET /rewards. Both partner accounts from the local ledger.
+     *   GET /rewards. First re-checks the OPEN sessions holding redeemed points (waits at most 3s),
+     *   then returns both partner accounts from the local ledger, even if Bilt did not answer.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Your points and what each partner has been paid.
+     *   Your points and what each partner has been paid, with points from abandoned payments given
+     *   back.
      * ============================================================================
      */
     @GetMapping("/rewards")
     Map<Rewards.Partner, Rewards.Account> accounts() {
+        checkout.refreshHeld();
         return rewards.accounts();
     }
 }

@@ -5,7 +5,6 @@
 package com.example.lavamock;
 
 import java.sql.SQLException;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -19,26 +18,35 @@ import java.util.Set;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The five core mock LAVA operations (team points live in {@link TeamPointsService}). Each returns
- * a JSON-friendly map with a {@code status} field: "ok", "linked", "not_linked" or "error" (with a
- * {@code reason}).
+ * ============================================================================
+ * @file: LavaService
+ * @module: lava-mock
+ * ----------------------------------------------------------------------------
+ * [DEV SUMMARY]:
+ *   The five core mock LAVA operations (team points live in {@link TeamPointsService}). Each returns
+ *   a JSON-friendly map with a {@code status} field: "ok", "linked", "not_linked" or "error" (with a
+ *   {@code reason}).
+ *
+ * [CLIENT / PRODUCT SUMMARY]:
+ *   The simulated fan-loyalty rules: profiles, perks, account linking and check-ins.
+ * ============================================================================
  */
 public class LavaService {
 
     public static final Set<String> CONSENT_SCOPES = Set.of("profile_only", "profile_and_checkins", "full");
     private static final Set<String> SCOPES_ALLOWING_CHECKINS = Set.of("profile_and_checkins", "full");
     private static final List<String> MOCK_GATES = List.of("Gate A", "Gate B", "Gate C", "Gate D");
+    private static final int MAX_VENUE_LENGTH = 200;
     private static final String NOTICE = "SIMULATED data for a hackathon prototype. Not real Bilt or LAVA data.";
 
     private final IdentityStore identity;
     private final FanDocumentStore fans;
     private final TeamPointsService teamPoints;
 
-    /** {@code clock} decides "today" for exchange caps and the rent-day bonus. Tests pass a fixed one. */
-    public LavaService(IdentityStore identity, FanDocumentStore fans, JsonMapper mapper, Clock clock) {
+    public LavaService(IdentityStore identity, FanDocumentStore fans, JsonMapper mapper) {
         this.identity = identity;
         this.fans = fans;
-        this.teamPoints = new TeamPointsService(identity, fans, mapper, clock);
+        this.teamPoints = new TeamPointsService(identity, fans, mapper);
     }
 
     /**
@@ -46,21 +54,17 @@ public class LavaService {
      * the SQLite DB from the .sql file, the working JSON from lava_fans.json.
      */
     public static LavaService open(DataPaths paths, JsonMapper mapper) {
-        return open(paths, mapper, Clock.systemUTC());
-    }
-
-    public static LavaService open(DataPaths paths, JsonMapper mapper, Clock clock) {
         return new LavaService(
                 new IdentityStore(paths.database(), paths.sqlScript()),
                 new FanDocumentStore(paths.fanDocuments(), paths.fanSeed(), mapper),
-                mapper, clock);
+                mapper);
     }
 
     public IdentityStore identityStore() {
         return identity;
     }
 
-    /** Team loyalty points and the exchange into Bilt Points. */
+    /** Team loyalty points, spent only on team rewards. */
     public TeamPointsService teamPoints() {
         return teamPoints;
     }
@@ -168,9 +172,29 @@ public class LavaService {
 
     // ------------------------------------------------------------------ record_checkin
 
+    /**
+     * ============================================================================
+     * @function: recordCheckin
+     * @module: lava-mock
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Trims the venue, then rejects blank ({@code missing_argument}) or over
+     *   {@value #MAX_VENUE_LENGTH} characters ({@code invalid_venue}) before anything is written.
+     *   Otherwise appends the check-in to the working JSON and returns offers, dining partner and
+     *   consent-gated Bilt rewards. Unknown fan returns {@code fan_not_found}.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   "I am at the game": saves the visit and shows what it unlocks. Oversized venue text is
+     *   refused and never stored.
+     * ============================================================================
+     */
     public Map<String, Object> recordCheckin(String lavaFanId, String venue) {
         if (venue == null || venue.isBlank()) {
             return error("missing_argument", "venue is required");
+        }
+        String venueName = venue.trim();
+        if (venueName.length() > MAX_VENUE_LENGTH) {
+            return error("invalid_venue", "venue must be at most " + MAX_VENUE_LENGTH + " characters");
         }
         Map<String, Object> checkin = new LinkedHashMap<>();
         Optional<Map<String, Object>> updated = fans.update(lavaFanId, doc -> {
@@ -180,7 +204,7 @@ public class LavaService {
                 doc.put("checkins", checkins);
             }
             checkin.put("date", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
-            checkin.put("venue", venue.trim());
+            checkin.put("venue", venueName);
             checkin.put("gate", MOCK_GATES.get(checkins.size() % MOCK_GATES.size()));
             checkin.put("spend_usd", 0.0);
             checkin.put("source", "record_checkin (simulated)");
@@ -217,8 +241,20 @@ public class LavaService {
         out.put("checkin", checkin);
         out.put("total_checkins", FanDocumentStore.asList(doc.get("checkins")).size());
         out.put("qualifying_offers", qualifying);
-        out.put("dining_partner", findDiningPartner(venue, doc));
-        out.put("bilt_rewards", biltRewards(lavaFanId));
+        out.put("dining_partner", findDiningPartner(venueName, doc));
+        Map<String, Object> biltRewards = biltRewards(lavaFanId);
+        out.put("bilt_rewards", biltRewards);
+        if (!"none".equals(((Map<?, ?>) out.get("dining_partner")).get("matched_by"))) {
+            out.put("points_choice", pointsChoice(Boolean.TRUE.equals(biltRewards.get("eligible"))));
+        }
+        return out;
+    }
+
+    /** Which programs' points the fan may pick at the dining partner. Picking one never moves points. */
+    private static Map<String, Object> pointsChoice(boolean biltEligible) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("options", biltEligible ? List.of("BILT", "LAVA") : List.of("LAVA"));
+        out.put("note", "Use one program's points per purchase. Points are never moved between programs.");
         return out;
     }
 
@@ -278,7 +314,7 @@ public class LavaService {
         out.put("bilt_status", link.get().get("bilt_status"));
         out.put("points_balance", link.get().get("points_balance"));
         out.put("consent_scope", scope);
-        out.put("note", "Dining partner multiplier applies to the member's Bilt points (simulated).");
+        out.put("note", "Dining partner multiplier applies if the member chooses Bilt points (simulated).");
         return out;
     }
 
