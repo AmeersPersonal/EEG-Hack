@@ -1,4 +1,4 @@
-import type { Accounts, ChatReply, CheckoutSession, CheckoutStatus, Gap, LavaEvent, Purchase, Shopper, Suggestion } from './types'
+import type { Accounts, ChatReply, CheckoutSession, CheckoutStatus, Gap, Item, LavaEvent, Partner, Purchase, Shopper, Suggestion } from './types'
 
 // All calls go to /api/*, which Vite proxies to the Spring backend in dev.
 // When an endpoint is missing or the backend is down, each call falls back to
@@ -17,11 +17,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   })
   if (!res.ok) {
-    // Spring errors are JSON with a "message". Anything else (Vite's proxy error when the
-    // backend is down, or Spring's "No static resource" 404 for a route that doesn't exist yet)
-    // means "not connected".
+    // Spring answers errors as JSON: a problem detail ("detail") or its classic error body ("message").
+    // Anything else (Vite's proxy error when the backend is down, or Spring's "No static resource"
+    // 404 for a route that doesn't exist yet) means "not connected".
     const body = await res.json().catch(() => null)
-    if (body?.message && !String(body.message).startsWith('No static resource')) throw new BackendError(body.message)
+    const reason = body?.detail ?? body?.message
+    if (reason && !String(reason).startsWith('No static resource')) throw new BackendError(String(reason))
     throw new Error(`${res.status} ${res.statusText}`)
   }
   return res.json() as Promise<T>
@@ -55,22 +56,26 @@ export async function authStatus(): Promise<boolean | null> {
   }
 }
 
-export const loginUrl = `${BASE}/auth/login`
+/**
+ * GET /auth/login -> { authorizationUrl }. Opens Bilt's sign-in in a new tab; Bilt then calls the
+ * backend's loopback callback, which says "you can close this tab". Returns false if it couldn't start.
+ */
+export async function login(): Promise<boolean> {
+  const tab = window.open('', '_blank')
+  try {
+    const { authorizationUrl } = await request<{ authorizationUrl: string }>('/auth/login')
+    if (tab) tab.location.href = authorizationUrl
+    else window.location.href = authorizationUrl
+    return true
+  } catch {
+    tab?.close()
+    return false
+  }
+}
 
 export async function logout(): Promise<void> {
   await fetch(`${BASE}/auth/logout`, { method: 'POST' }).catch(() => undefined)
 }
-
-/** POST /checkout/session/{id}/items { items } -> Purchase (Checkout.addItems): puts the cart on the session. */
-export const addItems = (sessionId: string, items: { partner: string; description: string; amountCents: number }[]) =>
-  request<Purchase>(`/checkout/session/${encodeURIComponent(sessionId)}/items`, {
-    method: 'POST',
-    body: JSON.stringify({ items }),
-  })
-
-/** POST /checkout/session/{id}/cancel -> CheckoutStatus */
-export const cancelCheckout = (sessionId: string) =>
-  request<CheckoutStatus>(`/checkout/session/${encodeURIComponent(sessionId)}/cancel`, { method: 'POST' })
 
 /** GET /rewards -> points and spend per partner (in-memory demo ledger) */
 export const rewards = () => request<Accounts>('/rewards')
@@ -98,19 +103,37 @@ export const suggestions = (shopper: Shopper) =>
     () => SAMPLE_SUGGESTIONS,
   )
 
-/** POST /checkout/session -> CheckoutSession (Checkout.createSession) */
-export const createCheckout = () =>
+// The backend only accepts checkout writes that carry this header (a simple CSRF guard).
+const CONCIERGE = { 'X-Concierge': '1' }
+const session = (id: string) => `/checkout/sessions/${encodeURIComponent(id)}`
+
+/**
+ * POST /checkout/sessions { items, redeemPoints } -> CheckoutSession (Checkout.createSession).
+ * The backend records the cart and points, opens a Bilt staging session and returns the
+ * Bilt-hosted checkout page link. No secret or card data reaches the browser.
+ */
+export const createCheckout = (items: Item[], redeemPoints: Partial<Record<Partner, number>> = {}) =>
   withFallback<CheckoutSession>(
-    () => request('/checkout/session', { method: 'POST' }),
-    () => ({ sessionId: 'sample-session', token: 'cst_sample', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() }),
+    () => request('/checkout/sessions', { method: 'POST', headers: CONCIERGE, body: JSON.stringify({ items, redeemPoints }) }),
+    () => ({ sessionId: 'sample-session', checkoutUrl: '', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() }),
   )
 
-/** GET /checkout/session/{id} -> CheckoutStatus (Checkout.status) */
+/** GET /checkout/sessions/{id} -> CheckoutStatus (Checkout.refresh: asks Bilt, falls back to the local status) */
 export const checkoutStatus = (sessionId: string) =>
   withFallback<CheckoutStatus>(
-    () => request(`/checkout/session/${encodeURIComponent(sessionId)}`),
+    () => request(session(sessionId)),
     () => ({ sessionId, status: 'OPEN', updatedAt: new Date().toISOString() }),
   )
+
+/** GET /checkout/sessions/{id}/rewards -> Purchase: points earned and redeemed per partner */
+export const purchase = (sessionId: string) => request<Purchase>(`${session(sessionId)}/rewards`)
+
+/**
+ * POST /checkout/sessions/{id}/simulate-payment -> CheckoutStatus. Staging stand-in for Bilt's
+ * "completed" webhook; the backend refuses it (409) once a real webhook key is configured.
+ */
+export const simulatePayment = (sessionId: string) =>
+  request<CheckoutStatus>(`${session(sessionId)}/simulate-payment`, { method: 'POST', headers: CONCIERGE })
 
 const SAMPLE_EVENTS: LavaEvent[] = [
   { id: 'MOCK-KNICKS-1', name: 'Knicks vs Celtics', venue: 'Madison Square Garden', city: 'New York', date: '2026-12-19', perk: 'Free upgrade for season ticket holders', sample: true },

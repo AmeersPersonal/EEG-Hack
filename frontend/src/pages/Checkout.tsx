@@ -6,8 +6,9 @@ import type { CartItem, CheckoutSession, Purchase } from '../types'
 import { summarize } from './totals'
 
 // Three steps: review -> pay in Bilt Checkout -> done.
-// mode: 'live' = real staging session from the backend; 'sample' = backend offline;
-// 'demo' = backend up but checkout not configured, so we preview the flow locally (clearly labelled).
+// mode: 'live' = real Bilt staging session from the backend (pay on Bilt's hosted page);
+// 'sample' = backend offline; 'demo' = backend up but checkout not configured, so we preview
+// the flow locally (clearly labelled, no session, no money).
 type Mode = 'live' | 'sample' | 'demo'
 type Flow = { session: CheckoutSession; mode: Mode; items: CartItem[]; purchase: Purchase | null }
 type Step = 'review' | 'pay' | 'done'
@@ -66,9 +67,14 @@ export default function Checkout() {
     if (flow && step === 'pay' && new Date(flow.session.expiresAt).getTime() < now) setStatus('EXPIRED')
   }, [flow, step, now])
 
-  // Paid: the order is done, so empty the cart right away (the flow keeps its own copy of the items).
+  // Paid: the order is done, so empty the cart right away (the flow keeps its own copy of the items)
+  // and re-read the points the backend booked for this session.
   useEffect(() => {
-    if (status === 'COMPLETED') clearCart()
+    if (status !== 'COMPLETED') return
+    clearCart()
+    if (flow?.mode === 'live') {
+      api.purchase(flow.session.sessionId).then((p) => setFlow({ ...flow, purchase: p }), () => undefined)
+    }
   }, [status])
 
   async function start(demo = false) {
@@ -77,12 +83,12 @@ export default function Checkout() {
     const items = [...cart]
     if (demo) {
       setFlow({ mode: 'demo', items, purchase: null,
-        session: { sessionId: 'demo-' + Math.random().toString(36).slice(2, 8), token: 'cst_demo', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() } })
+        session: { sessionId: 'demo-' + Math.random().toString(36).slice(2, 8), checkoutUrl: '', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() } })
       setStatus('OPEN')
       setBusy(false)
       return
     }
-    const res = await api.createCheckout()
+    const res = await api.createCheckout(items.map((c) => ({ partner: c.partner, description: c.name, amountCents: c.priceCents })))
     if (res.error) {
       setError(res.error)
       setBusy(false)
@@ -90,31 +96,40 @@ export default function Checkout() {
     }
     let purchase: Purchase | null = null
     if (res.live) {
-      try {
-        purchase = await api.addItems(res.data.sessionId,
-          items.map((c) => ({ partner: c.partner, description: c.name, amountCents: c.priceCents })))
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
-      }
+      purchase = await api.purchase(res.data.sessionId).catch(() => null)
+      if (res.data.checkoutUrl) window.open(res.data.checkoutUrl, '_blank', 'noopener')
     }
     setFlow({ session: res.data, mode: res.live ? 'live' : 'sample', items, purchase })
     setStatus('OPEN')
     setBusy(false)
   }
 
-  async function cancel() {
+  // Live: the backend's stand-in for Bilt's "completed" webhook (refused once a webhook key is set).
+  async function simulate() {
     if (!flow) return
+    if (flow.mode !== 'live') {
+      setStatus('COMPLETED')
+      return
+    }
     setBusy(true)
-    if (flow.mode === 'live') {
-      try {
-        setStatus((await api.cancelCheckout(flow.session.sessionId)).status)
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
-      }
+    setError(null)
+    try {
+      setStatus((await api.simulatePayment(flow.session.sessionId)).status)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+    setBusy(false)
+  }
+
+  // There is no cancel call in the backend: an abandoned Bilt session simply expires.
+  function abandon() {
+    if (flow?.mode === 'live') {
+      setFlow(null)
+      setStatus('OPEN')
+      navigate('/cart')
     } else {
       setStatus('CANCELLED')
     }
-    setBusy(false)
   }
 
   function finish(keepCart: boolean) {
@@ -175,24 +190,28 @@ export default function Checkout() {
                 <strong>Bilt Checkout</strong>
                 <p className="muted">
                   {flow.mode === 'live'
-                    ? "Bilt's guest checkout mounts here with this session's short-lived token. Finish paying there; this page updates by itself."
+                    ? "Bilt's checkout opened in a new tab. Pay there; this page updates by itself."
                     : flow.mode === 'demo'
                       ? 'Demo only: no Bilt session was created and no money moves.'
                       : 'Backend offline: this is sample data.'}
                 </p>
+                {flow.mode === 'live' && flow.session.checkoutUrl && (
+                  <a className="button" href={flow.session.checkoutUrl} target="_blank" rel="noopener noreferrer">Open Bilt Checkout ↗</a>
+                )}
                 <dl className="meta">
                   <div><dt>Session</dt><dd><code>{flow.session.sessionId}</code></dd></div>
-                  <div><dt>Token</dt><dd><code>{maskToken(flow.session.token)}</code></dd></div>
                   <div><dt>Expires in</dt><dd>{countdown(flow.session.expiresAt, now)}</dd></div>
                   <div><dt>Status</dt><dd><span className={`state ${status.toLowerCase()}`}>{status}</span></dd></div>
                 </dl>
-                {flow.mode !== 'live' && (
-                  <button onClick={() => setStatus('COMPLETED')}>Simulate payment (demo)</button>
-                )}
+                <div>
+                  <button className="ghost" onClick={simulate} disabled={busy}>
+                    {flow.mode === 'live' ? 'Simulate payment (staging, no webhook yet)' : 'Simulate payment (demo)'}
+                  </button>
+                </div>
               </div>
               {error && <p className="error small">{error}</p>}
               <div className="row end">
-                <button className="ghost" onClick={cancel} disabled={busy}>Cancel checkout</button>
+                <button className="ghost" onClick={abandon} disabled={busy}>{flow.mode === 'live' ? 'Back to cart' : 'Cancel checkout'}</button>
               </div>
             </>
           )}
@@ -222,7 +241,7 @@ export default function Checkout() {
             <div className="total"><dt>Total</dt><dd>{dollars(t.cents)}</dd></div>
             <div><dt>Points to earn</dt><dd className="perk">{flow?.purchase ? '' : '≈ '}{points(flow, t.points).toLocaleString()}</dd></div>
           </dl>
-          <p className="muted small">Secure: the browser only ever gets a short-lived checkout token. Card details stay with Bilt.</p>
+          <p className="muted small">Secure: you pay on Bilt's own page. This app never sees your card or Bilt's keys.</p>
         </aside>
       </div>
     </div>
@@ -242,10 +261,6 @@ function ItemList({ items }: { items: CartItem[] }) {
 function points(flow: Flow | null, estimate: number) {
   if (!flow?.purchase) return estimate
   return Object.values(flow.purchase.shares).reduce((sum, s) => sum + (s?.pointsEarned ?? 0), 0)
-}
-
-function maskToken(token: string) {
-  return token.length > 12 ? `${token.slice(0, 4)}••••${token.slice(-4)}` : token
 }
 
 function countdown(expiresAt: string, now: number) {

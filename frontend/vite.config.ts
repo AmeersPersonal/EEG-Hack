@@ -31,12 +31,12 @@ function startBackend(): Plugin {
       }
       const dir = resolve(__dirname, '../backend')
       const env: NodeJS.ProcessEnv = { ...process.env, ...readDotEnv(resolve(dir, '.env')) }
-      // Spring Boot 4 needs Java 17+. On a Mac, pick one even if `java` on PATH is older.
+      // The backend needs Java 23+. On a Mac, pick one even if `java` on PATH is older.
       if (process.platform === 'darwin' && !process.env.JAVA_HOME) {
         try {
-          env.JAVA_HOME = execFileSync('/usr/libexec/java_home', ['-v', '17+'], { encoding: 'utf8' }).trim()
+          env.JAVA_HOME = execFileSync('/usr/libexec/java_home', ['-v', '23+'], { encoding: 'utf8' }).trim()
         } catch {
-          console.warn('[backend] no Java 17+ found: install one with `brew install openjdk@21`')
+          console.warn('[backend] no Java 23+ found: install one with `brew install openjdk`')
         }
       }
       const cmd = process.env.BACKEND_CMD ?? (process.platform === 'win32' ? 'mvnw.cmd' : './mvnw')

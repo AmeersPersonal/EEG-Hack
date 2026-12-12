@@ -8,7 +8,7 @@ import { EventCard, PickRow, SampleTag } from './shared'
 const PROMPTS = ['Plan a Knicks night with dinner', 'Weekend in Miami for the Heat game', 'Cheapest way to get to the arena']
 
 export default function Home() {
-  const { send, signedIn, online } = useStore()
+  const { send, signedIn, online, signIn } = useStore()
   const [events, setEvents] = useState<api.Result<LavaEvent[]> | null>(null)
   const [picks, setPicks] = useState<api.Result<Suggestion[]> | null>(null)
 
@@ -40,7 +40,7 @@ export default function Home() {
           <aside className="card soft">
             <strong>Connect your Bilt account</strong>
             <p className="muted">So the concierge can use your real points and perks.</p>
-            <a className="button" href={api.loginUrl}>Sign in with Bilt</a>
+            <button onClick={signIn}>Sign in with Bilt</button>
           </aside>
         )}
       </section>

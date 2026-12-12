@@ -10,6 +10,8 @@ type Store = {
   online: boolean | null
   signedIn: boolean | null
   refreshAuth: () => void
+  signIn: () => Promise<void>
+  signInError: string | null
   cart: CartItem[]
   inCart: (id: string) => boolean
   toggle: (item: CartItem) => void
@@ -40,9 +42,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<Msg[]>([GREETING])
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  const [signInError, setSignInError] = useState<string | null>(null)
 
   const refreshAuth = () => {
     api.authStatus().then(setSignedIn)
+  }
+
+  // Sign-in finishes in Bilt's tab, so watch /auth/status for up to 3 minutes.
+  async function signIn() {
+    setSignInError(null)
+    if (!(await api.login())) {
+      setSignInError("Couldn't start Bilt sign-in. Is the backend running?")
+      return
+    }
+    const until = Date.now() + 3 * 60_000
+    const timer = setInterval(async () => {
+      const now = await api.authStatus()
+      if (now || Date.now() > until) {
+        clearInterval(timer)
+        setSignedIn(now)
+      }
+    }, 2000)
   }
 
   useEffect(() => {
@@ -85,7 +105,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Ctx.Provider value={{ online, signedIn, refreshAuth, cart, inCart, toggle, remove, clearCart, messages, sending, send }}>
+    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, cart, inCart, toggle, remove, clearCart, messages, sending, send }}>
       {children}
     </Ctx.Provider>
   )

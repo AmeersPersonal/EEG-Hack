@@ -9,8 +9,6 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
 
 /**
  * ============================================================================
@@ -18,26 +16,60 @@ import org.springframework.web.bind.annotation.RestController;
  * @module: gaps
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   In-memory, de-duplicated log of missing capabilities between Bilt MCP, LAVA and
- *   Checkout. Each gap is keyed by a stable code, counts occurrences, and is logged
- *   once as structured WARN. GET /gaps returns the list. Never stores tokens or PII.
+ *   Thread-safe in-memory registry of missing capabilities, keyed by id. Never pass PII or tokens.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   A running list of what Bilt's APIs couldn't do for us, which becomes our
- *   product roadmap slide for the judges.
+ *   The product roadmap we can show Bilt: what was missing and how often it mattered.
  * ============================================================================
  */
 @Component
-@RestController
 public class GapLog {
 
-    private static final Logger LOG = LoggerFactory.getLogger(GapLog.class);
-    private static final int MAX = 200;
+    private static final Logger log = LoggerFactory.getLogger(GapLog.class);
 
-    public record Gap(String code, String module, String detail, long count, Instant firstSeen, Instant lastSeen) {
+    /**
+     * ============================================================================
+     * @function: Gap
+     * @module: gaps
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   One gap: id, area, description, hit count and first-seen time.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   A single roadmap item.
+     * ============================================================================
+     */
+    public record Gap(String id, String area, String description, int count, Instant firstSeen) {
     }
 
     private final Map<String, Gap> gaps = new LinkedHashMap<>();
+
+    /**
+     * ============================================================================
+     * @function: GapLog
+     * @module: gaps
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Seeds the gaps already known from the Bilt API documentation.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The roadmap starts with what we learned while building.
+     * ============================================================================
+     */
+    public GapLog() {
+        record("checkout.no-cancel", "checkout",
+                "The Checkout SDK partner API has no cancel call; an abandoned session stays open until it expires.");
+        record("checkout.no-split", "checkout",
+                "A checkout session cannot split a payment between Bilt and LAVA or apply a points discount.");
+        record("lava.no-payments-api", "checkout",
+                "No LAVA payment or points API is available; LAVA payouts and points are a local ledger.");
+        record("suggestions.no-peer-data", "ai",
+                "No product catalogue or anonymized purchase history of similar members is available; suggestions use sample data.");
+        record("lava.no-feed", "adapters",
+                "No LAVA event or venue feed is available; the concierge uses labelled sample data.");
+        record("mcp.tools-undocumented", "mcp",
+                "Member MCP tool names and schemas are not published; they are discovered after sign-in.");
+    }
 
     /**
      * ============================================================================
@@ -45,41 +77,31 @@ public class GapLog {
      * @module: gaps
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Adds or bumps a gap by code. Logs a structured WARN the first time a code appears.
-     *   Bounded to 200 codes.
+     *   Adds a gap or increments its count, and writes one structured log line.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Notes one thing the integration was missing.
+     *   Notes that something a member needed was not available.
      * ============================================================================
      */
-    public synchronized void record(String code, String module, String detail) {
-        Instant now = Instant.now();
-        Gap old = gaps.get(code);
-        if (old == null) {
-            if (gaps.size() >= MAX) {
-                return;
-            }
-            LOG.warn("gap code={} module={} detail=\"{}\"", code, module, detail);
-            gaps.put(code, new Gap(code, module, detail, 1, now, now));
-        } else {
-            gaps.put(code, new Gap(code, module, detail, old.count() + 1, old.firstSeen(), now));
-        }
+    public synchronized void record(String id, String area, String description) {
+        Gap gap = gaps.merge(id, new Gap(id, area, description, 1, Instant.now()),
+                (old, ignored) -> new Gap(old.id(), old.area(), old.description(), old.count() + 1, old.firstSeen()));
+        log.info("gap id={} area={} count={} description=\"{}\"", id, area, gap.count(), description);
     }
 
     /**
      * ============================================================================
-     * @function: list
+     * @function: all
      * @module: gaps
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   GET /gaps: every recorded gap, oldest first.
+     *   Snapshot of all gaps in first-seen order.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Shows the roadmap list.
+     *   The current roadmap list.
      * ============================================================================
      */
-    @GetMapping("/gaps")
-    public synchronized List<Gap> list() {
+    public synchronized List<Gap> all() {
         return new ArrayList<>(gaps.values());
     }
 }

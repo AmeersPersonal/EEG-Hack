@@ -22,11 +22,14 @@ export type Shopper = { preferences: string[]; bought: string[] }
 /** backend/ai/ProductSuggestion.Suggestion */
 export type Suggestion = { id: string; name: string; partner: Partner; reason: string; sample: boolean }
 
-/** backend/checkout/Checkout.Session: only the short-lived cst_ token ever reaches the browser */
-export type CheckoutSession = { sessionId: string; token: string; expiresAt: string }
+/** backend/checkout/Checkout.Session: checkoutUrl is Bilt's hosted checkout page for this session */
+export type CheckoutSession = { sessionId: string; checkoutUrl: string; expiresAt: string }
 
 /** backend/checkout/Checkout.Status */
 export type CheckoutStatus = { sessionId: string; status: string; updatedAt: string }
+
+/** backend/checkout/Rewards.Item: one cart line sent with POST /checkout/sessions */
+export type Item = { partner: Partner; description: string; amountCents: number }
 
 /** backend/checkout/Rewards.Share and Rewards.Purchase */
 export type Share = { subtotalCents: number; pointsRedeemed: number; payableCents: number; pointsEarned: number }

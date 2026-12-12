@@ -5,41 +5,20 @@ import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import backend.auth.TokenManager;
-
 /**
  * ============================================================================
  * @file: HealthController
  * @module: health
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   GET /health liveness probe. Always 200 while the app is up; also reports whether
- *   a Bilt member is signed in. No secrets.
+ *   Unauthenticated liveness endpoint.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   Lets the app show "Backend connected".
+ *   Shows whether the service is up.
  * ============================================================================
  */
 @RestController
 public class HealthController {
-
-    private final TokenManager tokens;
-
-    /**
-     * ============================================================================
-     * @function: HealthController
-     * @module: health
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Injects the token manager to report sign-in state.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Wires up the status check.
-     * ============================================================================
-     */
-    public HealthController(TokenManager tokens) {
-        this.tokens = tokens;
-    }
 
     /**
      * ============================================================================
@@ -47,14 +26,14 @@ public class HealthController {
      * @module: health
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Returns {"status":"UP","biltSignedIn":bool}.
+     *   GET /health. Returns 200 with {"status":"ok"}. No side effects or external calls.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Answers "is the concierge running?".
+     *   A quick check that the concierge is running.
      * ============================================================================
      */
     @GetMapping("/health")
-    public Map<String, Object> health() {
-        return Map.of("status", "UP", "biltSignedIn", tokens.signedIn());
+    public Map<String, String> health() {
+        return Map.of("status", "ok");
     }
 }
