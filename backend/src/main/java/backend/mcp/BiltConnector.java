@@ -62,6 +62,23 @@ public class BiltConnector {
     public record McpTool(String name, String description, Map<String, Object> inputSchema) {
     }
 
+    /**
+     * ============================================================================
+     * @function: CatalogEntry
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   One tool exactly as Bilt's tools/list described it (name, description, input schema,
+     *   annotations), plus whether this connector permits it and, if not, why. Metadata only.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   One thing Bilt's server offers, and whether the concierge is allowed to use it.
+     * ============================================================================
+     */
+    public record CatalogEntry(String name, String description, Map<String, Object> inputSchema,
+                               Map<String, Object> annotations, boolean permitted, String withheldReason) {
+    }
+
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final TokenManager tokens;
     private final GapLog gaps;
@@ -74,6 +91,7 @@ public class BiltConnector {
     private String sessionId;
     private long nextId = 1;
     private List<McpTool> tools;
+    private List<CatalogEntry> catalog;
 
     /**
      * ============================================================================
@@ -103,18 +121,41 @@ public class BiltConnector {
      * @module: mcp
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Paginated tools/list, filtered to permitted tools and cached until sign-in changes.
+     *   The permitted subset of catalog(), cached until sign-in changes.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Finds out what the concierge may look up.
      * ============================================================================
      */
     public synchronized List<McpTool> listTools() {
-        ensureSession();
-        if (tools != null) {
-            return tools;
+        if (tools == null || generation != tokens.generation()) {
+            tools = catalog().stream().filter(CatalogEntry::permitted)
+                    .map(e -> new McpTool(e.name(), e.description(), e.inputSchema())).toList();
         }
-        List<McpTool> found = new ArrayList<>();
+        return tools;
+    }
+
+    /**
+     * ============================================================================
+     * @function: catalog
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Paginated tools/list: every tool Bilt advertises, permitted or not, cached until sign-in
+     *   changes. A tool is permitted when its name is a valid model function name and it is
+     *   annotated readOnlyHint=true or listed in bilt.mcp.allowed-tools. Records gap
+     *   mcp.tools-withheld when any are not. Uses the rate limiter like every other call.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The full menu of what Bilt's server offers, so the team can see what exists.
+     * ============================================================================
+     */
+    public synchronized List<CatalogEntry> catalog() {
+        ensureSession();
+        if (catalog != null) {
+            return catalog;
+        }
+        List<CatalogEntry> found = new ArrayList<>();
         int hidden = 0;
         String cursor = null;
         do {
@@ -122,13 +163,19 @@ public class BiltConnector {
             for (JsonNode tool : result.path("tools")) {
                 String name = tool.path("name").asString("");
                 boolean readOnly = tool.path("annotations").path("readOnlyHint").asBoolean(false);
-                if (name.matches("[a-zA-Z0-9_-]{1,64}") && (readOnly || allowedTools.contains(name))) {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> schema = JSON.convertValue(tool.path("inputSchema"), Map.class);
-                    found.add(new McpTool(name, tool.path("description").asString(""), schema));
-                } else {
+                String reason = !name.matches("[a-zA-Z0-9_-]{1,64}") ? "name is not a valid function name"
+                        : readOnly || allowedTools.contains(name) ? null
+                        : "not annotated readOnlyHint=true and not in BILT_MCP_ALLOWED_TOOLS";
+                if (reason != null) {
                     hidden++;
                 }
+                @SuppressWarnings("unchecked")
+                Map<String, Object> schema = JSON.convertValue(tool.path("inputSchema"), Map.class);
+                @SuppressWarnings("unchecked")
+                Map<String, Object> annotations = tool.has("annotations")
+                        ? JSON.convertValue(tool.path("annotations"), Map.class) : Map.of();
+                found.add(new CatalogEntry(name, tool.path("description").asString(""), schema, annotations,
+                        reason == null, reason));
             }
             cursor = result.path("nextCursor").asString(null);
         } while (cursor != null);
@@ -136,8 +183,8 @@ public class BiltConnector {
             gaps.record("mcp.tools-withheld", "mcp",
                     hidden + " MCP tools are not marked read-only and are withheld from the model.");
         }
-        tools = List.copyOf(found);
-        return tools;
+        catalog = List.copyOf(found);
+        return catalog;
     }
 
     /**
@@ -221,6 +268,7 @@ public class BiltConnector {
         initialized = false;
         sessionId = null;
         tools = null;
+        catalog = null;
     }
 
     /**
