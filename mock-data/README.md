@@ -9,7 +9,9 @@
 | `bilt_identity.db` | generated, gitignored | Working SQLite DB, built from the `.sql` file the first time the server starts |
 | `lava_fans.local.json` | generated, gitignored | Working copy of the fan documents, copied from `lava_fans.json` the first time the server starts |
 
-The server never writes to the two tracked seed files. `link_accounts` writes to `bilt_identity.db`, and `record_checkin` writes to `lava_fans.local.json`. Running a demo leaves no changes in git.
+The server never writes to the two tracked seed files. `link_accounts` writes to `bilt_identity.db`, and `record_checkin` writes to `lava_fans.local.json`. Dining-partner earning (below) writes to both. Running a demo leaves no changes in git.
+
+> **Upgrading:** a `bilt_identity.db` built before the `partner_earnings` table existed must be rebuilt. Delete it and `lava_fans.local.json` (see "Reset the data").
 
 ## Demo users
 
@@ -61,6 +63,21 @@ The streak bonus is paid on each home check-in once a fan has 3+ home games in a
 | LVA-2002 Dallas | 12,032 MavsPoints · Lone Star | **Big spender** (jersey, group package). Linked as `profile_and_checkins` |
 | LVA-2003 New York | 6,317 KnicksPoints · Garden Regular | **Long streak:** 4 home games in a row. Has one past team-store redemption |
 | LVA-2004 Los Angeles | 2,400 LakersPoints · Sixth Man | **Not linked yet:** used for the consent flow |
+
+## Earning at dining partners (all MADE UP)
+
+Paying at a dining partner through the backend's checkout earns points in **one** program the fan picks, never both, and nothing is converted:
+- **LAVA:** the team's points per $ × the partner's `points_multiplier`. Adds to balance and lifetime earned (the tier can rise) with an `earn` ledger entry.
+- **BILT:** 1 Bilt Point per $ × the partner's `points_multiplier`, credited to `bilt_members.points_balance`. Needs a link with scope `profile_and_checkins` or `full`, so Jordan (LVA-2004, unlinked) can earn only LakersPoints.
+
+| Partner | Venue | Multiplier | $40 earns (LAVA) | $40 earns (BILT) |
+|---|---|---|---|---|
+| Biscayne Ember Grill | Kaseya Center | 3x | 1,200 HeatPoints | 120 |
+| Victory Park Smokehouse | American Airlines Center | 2x | 960 MavsPoints | 80 |
+| Penn Plaza Noodle Bar | Madison Square Garden | 2.5x | 500 KnicksPoints | 100 |
+| Figueroa Taco Collective | Crypto.com Arena | 2x | 1,200 LakersPoints | 80 |
+
+Points are earned on what was paid (not on the part covered by points), are rounded down, and are credited once per purchase, only when the payment completes. A refund takes them back. Each earning is a row in `partner_earnings`.
 
 ## Reset the data
 

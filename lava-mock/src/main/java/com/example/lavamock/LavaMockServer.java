@@ -79,7 +79,11 @@ public final class LavaMockServer {
         System.exit(0);
     }
 
-    /** The seven tools (five core + two team points). Package-visible so tests can call the real handlers. */
+    /**
+     * The eight tools (five core + two team points + partner earnings history). Earning itself is not a
+     * tool: only a completed payment in the backend may credit points. Package-visible so tests can call
+     * the real handlers.
+     */
     static List<SyncToolSpecification> toolSpecs(LavaService service, McpJsonMapper mcpMapper, JsonMapper jackson) {
         return List.of(
                 tool(mcpMapper, jackson, "get_fan_profile",
@@ -134,7 +138,14 @@ public final class LavaMockServer {
                                 + "split into affordable_now and needs_more_points (with points_short), plus the "
                                 + "closest reward they can't afford yet.",
                         schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2001")),
-                        a -> service.teamPoints().getRewardsCatalog(a.get("lava_fan_id"))));
+                        a -> service.teamPoints().getRewardsCatalog(a.get("lava_fan_id"))),
+                tool(mcpMapper, jackson, "get_partner_earnings",
+                        "SIMULATED: Read-only. List the points a mock LAVA fan earned by paying at dining "
+                                + "partners, newest first. Each purchase earned in ONE program (BILT or LAVA team "
+                                + "points) at a MADE-UP rate times the partner's multiplier. Points are never "
+                                + "converted between programs.",
+                        schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2003")),
+                        a -> service.partnerEarnings().list(a.get("lava_fan_id"))));
     }
 
     private static SyncToolSpecification tool(McpJsonMapper mcpMapper, JsonMapper jackson, String name,
