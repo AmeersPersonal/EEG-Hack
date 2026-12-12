@@ -3,7 +3,6 @@ package backend.demo;
 import java.util.Map;
 import java.util.function.Function;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -204,6 +203,23 @@ public class DemoController {
 
     /**
      * ============================================================================
+     * @function: partnerEarnings
+     * @module: demo
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   GET /demo/fans/{id}/partner-earnings. Read-only; 404 unknown fan.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   What dinners at partners have earned, in each program.
+     * ============================================================================
+     */
+    @GetMapping("/demo/fans/{fanId}/partner-earnings")
+    ResponseEntity<Map<String, Object>> partnerEarnings(@PathVariable String fanId) {
+        return reply(s -> s.partnerEarnings().list(fanId));
+    }
+
+    /**
+     * ============================================================================
      * @function: require
      * @module: demo
      * ----------------------------------------------------------------------------
@@ -232,12 +248,6 @@ public class DemoController {
      */
     private ResponseEntity<Map<String, Object>> reply(Function<LavaService, Map<String, Object>> operation) {
         Map<String, Object> result = data.run(operation);
-        HttpStatus status = !"error".equals(result.get("status")) ? HttpStatus.OK
-                : switch (String.valueOf(result.get("reason"))) {
-                    case "member_not_found", "fan_not_found" -> HttpStatus.NOT_FOUND;
-                    case "invalid_scope", "invalid_venue", "missing_argument" -> HttpStatus.BAD_REQUEST;
-                    default -> HttpStatus.CONFLICT;
-                };
-        return ResponseEntity.status(status).body(result);
+        return ResponseEntity.status(DemoData.httpStatus(result)).body(result);
     }
 }
