@@ -1,0 +1,5 @@
+[
+  {"id": "sample-1", "name": "Sample Rooftop Jazz Night", "venue": "Example Hall", "city": "New York", "date": "2026-12-18", "perk": "Early entry for members (sample)", "sample": true},
+  {"id": "sample-2", "name": "Sample Basketball Game", "venue": "Demo Arena", "city": "New York", "date": "2026-12-20", "perk": "Lounge access (sample)", "sample": true},
+  {"id": "sample-3", "name": "Sample Holiday Food Festival", "venue": "Placeholder Pier", "city": "Brooklyn", "date": "2026-12-19", "perk": "Tasting tickets (sample)", "sample": true}
+]
