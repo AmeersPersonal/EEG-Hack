@@ -104,6 +104,14 @@ Invoke-RestMethod $b/demo/fans/LVA-2003/partner-earnings   # 500 KnicksPoints (5
 
 Use `"program":"BILT"` to earn demo Bilt Points instead (needs check-in consent, so not for unlinked Jordan). After pulling this change, reset the data once (below) so the database gets the new `partner_earnings` table.
 
+**Plan a game day.** One read-only answer: the fan's perks, the nearby partner and what eating there earns, plus (when signed in with Bilt) real restaurants of that cuisine near the arena with open tables before tip-off. It never books a table and records no check-in:
+
+```powershell
+Invoke-RestMethod $b/gameday/LVA-2003/plan -Method Post -Headers $h -ContentType "application/json" -Body '{"venue":"Madison Square Garden","partySize":2}'
+```
+
+Signed out, `restaurants.status` is `signed_out` and the LAVA part still works.
+
 In chat, give a demo id: "I am demo member BLT-1003. What can I get with my team points?"
 
 To reset before a demo, stop the server, run `Remove-Item mock-data\bilt_identity.db, mock-data\lava_fans.local.json -ErrorAction SilentlyContinue`, and start it again.
@@ -126,8 +134,9 @@ To reset before a demo, stop the server, run `Remove-Item mock-data\bilt_identit
 | `GET /demo/fans/{id}`, `.../points`, `.../rewards`, `.../partner-earnings` | Demo fan data |
 | `POST /demo/fans/{id}/checkins` | Demo check-in |
 | `GET /demo/teams/{team}/offers` | Demo team perks |
+| `POST /gameday/{fanId}/plan` | Game-day plan: perks, partner earn options, real nearby tables (read-only) |
 
-The `POST /checkout/...` and `POST /demo/...` endpoints require an `X-Concierge` header (any value).
+The `POST /checkout/...`, `POST /demo/...` and `POST /gameday/...` endpoints require an `X-Concierge` header (any value).
 
 ## Payment confirmations
 
