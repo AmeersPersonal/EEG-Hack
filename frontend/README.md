@@ -33,9 +33,20 @@ When the backend is **down** (or a route is missing), each call falls back to la
 
 Security: the browser only ever receives the short-lived `cst_` checkout token. The client secret stays in the backend.
 
+## Pages
+
+Hash routes (no router package): `#/` Home, `#/concierge`, `#/events`, `#/for-you`, `#/cart`, `#/checkout`, `#/account`.
+
+- **Checkout** is its own 3-step page: Review → Pay with Bilt → Done. It creates a staging session, attaches the cart (`/items`) so the backend computes points, then polls the session status. If checkout isn't configured on the backend, it says why and offers a clearly labelled demo preview (no session, no money).
+- The cart is kept in `localStorage`; an in-progress checkout in `sessionStorage`, so a refresh doesn't lose either.
+- Prices are demo values (`EVENT_PRICE`, `PICK_PRICE` in `src/store.tsx`) until the catalog carries real ones.
+
 ## Files
 
 - `src/api.ts`: every backend call, each with a labelled sample fallback
 - `src/types.ts`: TypeScript copies of the backend records
-- `src/App.tsx`: the page
+- `src/router.tsx`: tiny hash router (`useRoute`, `Link`, `navigate`)
+- `src/store.tsx`: app-wide state: backend status, Bilt sign-in, cart, chat
+- `src/App.tsx`: header, nav and page switch
+- `src/pages/`: one file per page, plus `shared.tsx` (event card, pick row) and `totals.ts`
 - `src/index.css`: styles

@@ -34,3 +34,9 @@ export type Purchase = { sessionId: string; status: string; shares: Partial<Reco
 
 /** priceCents is a demo price until the catalog carries real prices (see backend gaps). */
 export type CartItem = { id: string; name: string; partner: Partner; priceCents: number }
+
+/** backend/checkout/Rewards.Account, keyed by partner */
+export type Accounts = Partial<Record<Partner, { points: number; paidCents: number }>>
+
+/** backend/gaps/GapLog.Gap */
+export type Gap = { code: string; module: string; detail: string; count: number; firstSeen: string; lastSeen: string }

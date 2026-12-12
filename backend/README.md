@@ -3,19 +3,14 @@
 ## Run backend + frontend together
 
 ```bash
-# terminal 1: backend on :8080
-cd backend
-cp .env.example .env          # fill in GEMINI_API_KEY etc. (never commit .env)
-set -a; source .env; set +a
-./mvnw spring-boot:run
-
-# terminal 2: frontend on :5173 (proxies /api/* to :8080)
 cd frontend
 npm install
-npm run dev
+npm run dev        # starts the backend too, then open http://localhost:5173
 ```
 
-Open http://localhost:5173. The badge says **Backend connected** when `/health` answers.
+`npm run dev` checks `http://127.0.0.1:8080/health`. If nothing answers, it runs `./mvnw spring-boot:run` in `backend/` (using a Java 17+ found by `/usr/libexec/java_home` on a Mac, and the keys in `backend/.env` if it exists) and prints its output with a `[backend]` prefix. The first run downloads Maven and the dependencies, so give it a minute or two. Ctrl-C stops both.
+
+To run the backend yourself instead: `cd backend && ./mvnw spring-boot:run`, then `SKIP_BACKEND=1 npm run dev`.
 
 ## What works without any keys
 - `GET /events`, `POST /suggestions`, `GET /health`, `GET /gaps`, `GET /rewards`.

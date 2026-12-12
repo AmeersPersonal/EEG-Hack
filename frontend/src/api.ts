@@ -1,4 +1,4 @@
-import type { ChatReply, CheckoutSession, CheckoutStatus, LavaEvent, Purchase, Shopper, Suggestion } from './types'
+import type { Accounts, ChatReply, CheckoutSession, CheckoutStatus, Gap, LavaEvent, Purchase, Shopper, Suggestion } from './types'
 
 // All calls go to /api/*, which Vite proxies to the Spring backend in dev.
 // When an endpoint is missing or the backend is down, each call falls back to
@@ -67,6 +67,16 @@ export const addItems = (sessionId: string, items: { partner: string; descriptio
     method: 'POST',
     body: JSON.stringify({ items }),
   })
+
+/** POST /checkout/session/{id}/cancel -> CheckoutStatus */
+export const cancelCheckout = (sessionId: string) =>
+  request<CheckoutStatus>(`/checkout/session/${encodeURIComponent(sessionId)}/cancel`, { method: 'POST' })
+
+/** GET /rewards -> points and spend per partner (in-memory demo ledger) */
+export const rewards = () => request<Accounts>('/rewards')
+
+/** GET /gaps -> what Bilt's APIs were missing (roadmap list for judges) */
+export const gaps = () => request<Gap[]>('/gaps')
 
 /** POST /chat { conversationId, message } -> ChatReply (ChatManager.chat) */
 export const chat = (conversationId: string | null, message: string) =>
