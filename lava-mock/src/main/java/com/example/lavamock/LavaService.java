@@ -47,6 +47,7 @@ public class LavaService {
     private final IdentityStore identity;
     private final FanDocumentStore fans;
     private final TeamPointsService teamPoints;
+    private final PartnerEarningsService partnerEarnings;
 
     public LavaService(IdentityStore identity, FanDocumentStore fans, JsonMapper mapper) {
         this(identity, fans, mapper, new SportsCatalog(SportsPaths.database(System.getenv("SPORTS_DB_PATH"))));
@@ -57,6 +58,7 @@ public class LavaService {
         this.identity = identity;
         this.fans = fans;
         this.teamPoints = new TeamPointsService(identity, fans, mapper);
+        this.partnerEarnings = new PartnerEarningsService(identity, fans);
     }
 
     /**
@@ -77,6 +79,11 @@ public class LavaService {
     /** Team loyalty points, spent only on team rewards. */
     public TeamPointsService teamPoints() {
         return teamPoints;
+    }
+
+    /** Points for paying at a dining partner, in the one program the fan picked. */
+    public PartnerEarningsService partnerEarnings() {
+        return partnerEarnings;
     }
 
     // ------------------------------------------------------------------ get_fan_profile

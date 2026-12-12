@@ -96,6 +96,16 @@ Invoke-RestMethod $b/demo/links -Method Post -Headers $h -ContentType "applicati
 Invoke-RestMethod $b/demo/fans/LVA-2004/checkins -Method Post -Headers $h -ContentType "application/json" -Body '{"venue":"Crypto.com Arena"}'
 ```
 
+**Earn at a dining partner.** Pay through checkout with an `earn` tag naming the fan, the partner from the check-in's `dining_partner`, and **one** program. The points arrive when the payment completes (here, simulated) and are taken back on a refund:
+
+```powershell
+$s = Invoke-RestMethod $b/checkout/sessions -Method Post -Headers $h -ContentType "application/json" -Body '{"items":[{"partner":"LAVA","description":"Noodles before the game","amountCents":4000}],"earn":{"lavaFanId":"LVA-2003","diningPartnerId":"DP-NYC-01","program":"LAVA"}}'
+Invoke-RestMethod $b/checkout/sessions/$($s.sessionId)/simulate-payment -Method Post -Headers $h
+Invoke-RestMethod $b/demo/fans/LVA-2003/partner-earnings   # 500 KnicksPoints (5/$ x 2.5)
+```
+
+Use `"program":"BILT"` to earn demo Bilt Points instead (needs check-in consent, so not for unlinked Jordan). After pulling this change, reset the data once (below) so the database gets the new `partner_earnings` table.
+
 In chat, give a demo id: "I am demo member BLT-1003. What can I get with my team points?"
 
 To reset before a demo, stop the server, run `Remove-Item mock-data\bilt_identity.db, mock-data\lava_fans.local.json -ErrorAction SilentlyContinue`, and start it again.
@@ -108,14 +118,14 @@ To reset before a demo, stop the server, run `Remove-Item mock-data\bilt_identit
 | `GET /auth/login`, `GET /auth/status`, `POST /auth/logout` | Bilt sign-in |
 | `POST /chat` | Concierge chat |
 | `POST /suggestions` | Product suggestions |
-| `POST /checkout/sessions` | Start a payment for a list of items |
+| `POST /checkout/sessions` | Start a payment for a list of items, optionally earning at a dining partner (`earn`) |
 | `GET /checkout/sessions/{id}` | Payment status |
 | `GET /checkout/sessions/{id}/rewards` | The Bilt/LAVA split of a purchase |
 | `GET /rewards` | Points and amounts per partner |
 | `POST /webhooks/bilt` | Payment events from Bilt |
 | `GET /gaps` | Missing capabilities found so far |
 | `GET /demo/members/{id}/fan`, `POST /demo/links` | Demo account linking |
-| `GET /demo/fans/{id}`, `.../points`, `.../rewards` | Demo fan data |
+| `GET /demo/fans/{id}`, `.../points`, `.../rewards`, `.../partner-earnings` | Demo fan data |
 | `POST /demo/fans/{id}/checkins` | Demo check-in |
 | `GET /demo/teams/{team}/offers` | Demo team perks |
 

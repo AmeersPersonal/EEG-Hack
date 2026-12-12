@@ -1,4 +1,4 @@
--- =====================================================================
+  -- =====================================================================
 -- SIMULATED / MOCK DATA: fictional people, example.com emails, no real
 -- credentials. Hackathon prototype only. Not affiliated with, and not
 -- real data from, Bilt or LAVA.
@@ -14,6 +14,7 @@
 PRAGMA foreign_keys = ON;
 
 -- the exchange_* drops clear tables left in databases built by older seeds
+DROP TABLE IF EXISTS partner_earnings;
 DROP TABLE IF EXISTS exchange_transactions;
 DROP TABLE IF EXISTS exchange_rates;
 DROP TABLE IF EXISTS loyalty_tiers;
@@ -60,6 +61,24 @@ CREATE TABLE dining_partners (
     cuisine                  TEXT    NOT NULL,
     points_multiplier        REAL    NOT NULL CHECK (points_multiplier >= 1.0),
     walk_minutes_from_venue  INTEGER NOT NULL CHECK (walk_minutes_from_venue >= 0)
+);
+
+-- Points earned by paying at a dining partner (SIMULATED). The fan picks ONE
+-- program per purchase: BILT credits bilt_members.points_balance, LAVA credits
+-- the fan's team points (JSON ledger). Nothing is converted between programs.
+-- reference is the purchase's id (the checkout session id), so a purchase earns
+-- at most once. Starts empty; rows are written by the earn operation.
+CREATE TABLE partner_earnings (
+    reference       TEXT    PRIMARY KEY,
+    lava_fan_id     TEXT    NOT NULL REFERENCES lava_fans (lava_fan_id),
+    bilt_member_id  TEXT    REFERENCES bilt_members (bilt_member_id),
+    partner_id      TEXT    NOT NULL REFERENCES dining_partners (partner_id),
+    program         TEXT    NOT NULL CHECK (program IN ('BILT', 'LAVA')),
+    amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
+    points          INTEGER NOT NULL CHECK (points >= 0),
+    status          TEXT    NOT NULL CHECK (status IN ('earned', 'reversed')),
+    created_at      TEXT    NOT NULL,  -- ISO 8601 UTC
+    CHECK (program = 'LAVA' OR bilt_member_id IS NOT NULL)
 );
 
 -- ---------------------------------------------------------------------

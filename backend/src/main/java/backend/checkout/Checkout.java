@@ -168,7 +168,27 @@ public class Checkout {
      * ============================================================================
      */
     public Session createSession(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
+        return createSession(items, redeemPoints, null);
+    }
+
+    /**
+     * ============================================================================
+     * @function: createSession (with earn)
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   As createSession, plus an optional Rewards.Earn checked before Bilt is called (400/404/409/
+     *   503 from Rewards.checkEarn) and stored with the purchase, so points are credited only when
+     *   the session reaches COMPLETED.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Pay for dinner at a partner and earn in the program you picked, once the payment goes through.
+     * ============================================================================
+     */
+    public Session createSession(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints,
+                                 Rewards.Earn earn) {
         rewards.quote(items, redeemPoints);
+        rewards.checkEarn(earn);
         List<Map<String, Object>> lines = new ArrayList<>();
         for (Rewards.Item item : items) {
             String title = item.description();
@@ -188,7 +208,7 @@ public class Checkout {
         Session session = new Session(sessionId, checkoutUrl, text(data, "expiresAt"));
         synchronized (sessions) {
             sessions.putIfAbsent(sessionId, new Status(sessionId, "OPEN", Instant.now()));
-            rewards.record(sessionId, items, redeemPoints);
+            rewards.record(sessionId, items, redeemPoints, earn);
             rewards.settle(sessionId, sessions.get(sessionId).status());
         }
         return session;
@@ -294,9 +314,10 @@ public class Checkout {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Records a verified transition. An OPEN session accepts it whatever its time: that time is our
-     *   clock at creation, not an event, and Bilt's may be earlier. Once a status is final, older
-     *   events are ignored; REVERSED is never overwritten and COMPLETED only moves to REVERSED.
-     *   Accepted transitions settle the rewards ledger.
+     *   clock at creation, not an event, and Bilt's may be earlier. REVERSED (a full refund) is
+     *   accepted over any other status whatever its time, since the stored time may be our clock, and
+     *   is never overwritten. Otherwise a final status ignores older events, and COMPLETED only moves
+     *   to REVERSED. Accepted transitions settle the rewards ledger.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   A late or repeated message can't undo a payment's real state.
@@ -305,9 +326,9 @@ public class Checkout {
     void apply(String sessionId, String status, Instant at) {
         synchronized (sessions) {
             Status current = sessions.get(sessionId);
-            if (current != null && !current.status().equals("OPEN") && (at.isBefore(current.updatedAt())
-                    || current.status().equals("REVERSED")
-                    || (current.status().equals("COMPLETED") && !status.equals("REVERSED")))) {
+            if (current != null && !current.status().equals("OPEN") && (current.status().equals("REVERSED")
+                    || (!status.equals("REVERSED")
+                            && (at.isBefore(current.updatedAt()) || current.status().equals("COMPLETED"))))) {
                 return;
             }
             sessions.put(sessionId, new Status(sessionId, status, at));

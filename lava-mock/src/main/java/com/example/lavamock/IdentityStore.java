@@ -129,6 +129,127 @@ public class IdentityStore {
         }
     }
 
+    // ------------------------------------------------------------------ partner earnings (simulated)
+
+    public Optional<Map<String, Object>> findDiningPartner(String partnerId) {
+        return queryOne("SELECT * FROM dining_partners WHERE partner_id = ?", partnerId);
+    }
+
+    public Optional<Map<String, Object>> findPartnerEarning(String reference) {
+        return queryOne("SELECT * FROM partner_earnings WHERE reference = ?", reference);
+    }
+
+    /** A fan's partner earnings, newest first. */
+    public List<Map<String, Object>> partnerEarnings(String lavaFanId) {
+        return query("SELECT * FROM partner_earnings WHERE lava_fan_id = ? ORDER BY created_at DESC, rowid DESC",
+                lavaFanId);
+    }
+
+    /**
+     * Records one earning in a single transaction: inserts the row and, for program BILT, credits the
+     * member's points. {@code jsonWrite} runs inside the transaction, before the commit, so a failure on
+     * either side leaves nothing behind. If the commit itself fails, {@code jsonUndo} restores the JSON.
+     * A duplicate reference surfaces as SQLException (PRIMARY KEY).
+     */
+    public void insertPartnerEarning(Map<String, Object> row, Runnable jsonWrite, Runnable jsonUndo)
+            throws SQLException {
+        try (Connection c = connect()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("""
+                        INSERT INTO partner_earnings (reference, lava_fan_id, bilt_member_id, partner_id, program,
+                                                      amount_cents, points, status, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'earned', ?)""")) {
+                    ps.setString(1, (String) row.get("reference"));
+                    ps.setString(2, (String) row.get("lava_fan_id"));
+                    ps.setString(3, (String) row.get("bilt_member_id"));
+                    ps.setString(4, (String) row.get("partner_id"));
+                    ps.setString(5, (String) row.get("program"));
+                    ps.setLong(6, ((Number) row.get("amount_cents")).longValue());
+                    ps.setLong(7, ((Number) row.get("points")).longValue());
+                    ps.setString(8, (String) row.get("created_at"));
+                    ps.executeUpdate();
+                }
+                if ("BILT".equals(row.get("program"))) {
+                    creditMember(c, (String) row.get("bilt_member_id"), ((Number) row.get("points")).longValue());
+                }
+                jsonWrite.run();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+            commitOrUndo(c, jsonUndo);
+        }
+    }
+
+    /**
+     * Marks an earning reversed and takes its points back, in one transaction: for program BILT from
+     * the member's balance (never below 0), for LAVA through {@code jsonWrite}. Returns false, changing
+     * nothing, if the row is not currently 'earned'.
+     */
+    public boolean reversePartnerEarning(String reference, Runnable jsonWrite, Runnable jsonUndo) throws SQLException {
+        try (Connection c = connect()) {
+            c.setAutoCommit(false);
+            try {
+                Map<String, Object> row;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT program, bilt_member_id, points FROM partner_earnings "
+                                + "WHERE reference = ? AND status = 'earned'")) {
+                    ps.setString(1, reference);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            return false;
+                        }
+                        row = Map.of("program", rs.getString(1), "member",
+                                String.valueOf(rs.getString(2)), "points", rs.getLong(3));
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE partner_earnings SET status = 'reversed' WHERE reference = ?")) {
+                    ps.setString(1, reference);
+                    ps.executeUpdate();
+                }
+                if ("BILT".equals(row.get("program"))) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE bilt_members SET points_balance = MAX(points_balance - ?, 0) "
+                                    + "WHERE bilt_member_id = ?")) {
+                        ps.setLong(1, (Long) row.get("points"));
+                        ps.setString(2, (String) row.get("member"));
+                        ps.executeUpdate();
+                    }
+                } else {
+                    jsonWrite.run();
+                }
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+            commitOrUndo(c, jsonUndo);
+            return true;
+        }
+    }
+
+    private static void creditMember(Connection c, String biltMemberId, long points) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE bilt_members SET points_balance = points_balance + ? WHERE bilt_member_id = ?")) {
+            ps.setLong(1, points);
+            ps.setString(2, biltMemberId);
+            if (ps.executeUpdate() != 1) {
+                throw new SQLException("No Bilt member " + biltMemberId);
+            }
+        }
+    }
+
+    private static void commitOrUndo(Connection c, Runnable jsonUndo) throws SQLException {
+        try {
+            c.commit();
+        } catch (SQLException e) {
+            jsonUndo.run();
+            throw e;
+        }
+    }
+
     // ------------------------------------------------------------------ team points (made-up rules)
 
     /** A team's currency and earn rules. */
