@@ -17,6 +17,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import backend.auth.TokenManager;
+import backend.demo.DemoData;
 import backend.gaps.GapLog;
 import backend.mcp.BiltConnector;
 
@@ -70,7 +71,7 @@ class ChatManagerTest {
             return replies.remove(0);
         });
 
-        ChatManager chat = new ChatManager(gateway, mock(RagManager.class), bilt, tokens, new GapLog());
+        ChatManager chat = new ChatManager(gateway, mock(RagManager.class), bilt, tokens, new GapLog(), mock(DemoData.class));
 
         assertEquals("You have 500 points.", chat.chat(null, "My points?").reply());
         JsonNode second = json.readTree(sent.get(1));

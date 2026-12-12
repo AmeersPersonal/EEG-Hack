@@ -82,6 +82,23 @@ Invoke-RestMethod "http://localhost:8080/checkout/sessions/$($s.sessionId)"   # 
 Invoke-RestMethod http://localhost:8080/suggestions -Method Post -ContentType "application/json" -Body '{"preferences":["music"],"bought":["jazz-ticket"]}'
 ```
 
+## Demo data
+
+The fictional members, fans and team points in [`mock-data/`](mock-data/README.md) are served by the backend; nothing else needs to run. All of it is **simulated**.
+
+```powershell
+$b = "http://localhost:8080"; $h = @{"X-Concierge"="1"}
+Invoke-RestMethod $b/demo/fans/LVA-2001/points
+# Jordan (BLT-1004) has not linked yet: link, then exchange
+Invoke-RestMethod $b/demo/links -Method Post -Headers $h -ContentType "application/json" -Body '{"biltMemberId":"BLT-1004","lavaFanId":"LVA-2004","consentScope":"full"}'
+Invoke-RestMethod $b/demo/exchanges -Method Post -Headers $h -ContentType "application/json" -Body '{"biltMemberId":"BLT-1004","lavaFanId":"LVA-2004","teamPoints":1200}'
+Invoke-RestMethod $b/demo/fans/LVA-2004/checkins -Method Post -Headers $h -ContentType "application/json" -Body '{"venue":"Crypto.com Arena"}'
+```
+
+In chat, give a demo id: "I am demo member BLT-1003. What can I get with my team points?"
+
+To reset before a demo, stop the server, run `Remove-Item mock-data\bilt_identity.db, mock-data\lava_fans.local.json -ErrorAction SilentlyContinue`, and start it again.
+
 ## Endpoints
 
 | Endpoint | Purpose |
@@ -96,8 +113,12 @@ Invoke-RestMethod http://localhost:8080/suggestions -Method Post -ContentType "a
 | `GET /rewards` | Points and amounts per partner |
 | `POST /webhooks/bilt` | Payment events from Bilt |
 | `GET /gaps` | Missing capabilities found so far |
+| `GET /demo/members/{id}/fan`, `POST /demo/links` | Demo account linking |
+| `GET /demo/fans/{id}`, `.../points`, `.../rewards`, `.../exchange-preview?teamPoints=N` | Demo fan data |
+| `POST /demo/exchanges`, `POST /demo/fans/{id}/checkins` | Demo exchange and check-in |
+| `GET /demo/teams/{team}/offers` | Demo team perks |
 
-The `POST /checkout/...` endpoints require an `X-Concierge` header (any value).
+The `POST /checkout/...` and `POST /demo/...` endpoints require an `X-Concierge` header (any value).
 
 ## Payment confirmations
 

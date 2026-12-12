@@ -40,6 +40,8 @@ backend/
     │   └── .spec.md           # Spec: AI gateway, chat, retrieval, itinerary & cart compiler
     ├── adapters/
     │   └── .spec.md           # Spec: Travel & LAVA stadium/venue/perks modular data adapters
+    ├── demo/
+    │   └── .spec.md           # Spec: SIMULATED mock-data endpoints and chat tools
     ├── checkout/
     │   └── .spec.md           # Spec: Bilt Checkout partner gateway, cst_ handoff tokens, Ed25519 webhooks
     └── gaps/

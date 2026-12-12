@@ -52,8 +52,6 @@ Thumbs.db
 # Secrets / local env (never commit real credentials)
 .env
 .env.*
-<<<<<<< Updated upstream
-=======
 !.env.example
 .claude-*.tgz
 
@@ -64,4 +62,3 @@ Thumbs.db
 node_modules/
 frontend/dist/
 *.tsbuildinfo
->>>>>>> Stashed changes

@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
@@ -91,6 +93,7 @@ class ApiTest {
         registry.add("bilt.checkout.client-secret", () -> "test-secret");
         registry.add("bilt.checkout.page-url", () -> url + "/checkout/");
         registry.add("bilt.checkout.webhook-public-key", () -> whpk);
+        registry.add("demo.data.dir", ApiTest::seedCopy);
         registry.add("gemini.api-key", () -> "test-key");
         registry.add("gemini.base-url", () -> url);
     }
@@ -107,6 +110,47 @@ class ApiTest {
      *   Cleanup.
      * ============================================================================
      */
+    private static String seedCopy() {
+        try {
+            Path dir = Files.createTempDirectory("mock-data");
+            for (String file : new String[] {"bilt_identity.sql", "lava_fans.json"}) {
+                Files.copy(Path.of("..", "mock-data", file), dir.resolve(file));
+            }
+            return dir.toString();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void demoDataEndpoints() throws Exception {
+        for (String url : new String[] {"/demo/members/BLT-1001/fan", "/demo/fans/LVA-2001",
+                "/demo/fans/LVA-2001/points", "/demo/fans/LVA-2001/rewards", "/demo/teams/Miami Heat/offers",
+                "/demo/fans/LVA-2001/exchange-preview?teamPoints=2000"}) {
+            mvc.perform(get(url)).andExpect(status().isOk()).andExpect(jsonPath("$.data_notice").exists());
+        }
+        mvc.perform(get("/demo/fans/LVA-9999")).andExpect(status().isNotFound());
+        String exchange = "{\"biltMemberId\":\"BLT-1004\",\"lavaFanId\":\"LVA-2004\",\"teamPoints\":1200}";
+        demoPost("/demo/exchanges", exchange).andExpect(status().isConflict());
+        demoPost("/demo/links",
+                "{\"biltMemberId\":\"BLT-1004\",\"lavaFanId\":\"LVA-2004\",\"consentScope\":\"full\"}")
+                .andExpect(status().isOk());
+        demoPost("/demo/exchanges", exchange).andExpect(status().isOk())
+                .andExpect(jsonPath("$.team_points_balance").value(1200));
+        demoPost("/demo/fans/LVA-2004/checkins", "{\"venue\":\"Crypto.com Arena\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.bilt_rewards.eligible").value(true));
+        demoPost("/demo/links", "{}").andExpect(status().isBadRequest());
+        demoPost("/demo/exchanges", "{\"biltMemberId\":\"BLT-1004\",\"lavaFanId\":\"LVA-2004\"}")
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/demo/links").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private ResultActions demoPost(String url, String body) throws Exception {
+        return mvc.perform(post(url).header("X-Concierge", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
     @AfterAll
     static void stop() {
         STUB.stop(0);
