@@ -6,7 +6,7 @@
 This needs **JDK 23+**. The machine's default `JAVA_HOME` may point at an older JDK, so set it per shell:
 ```bash
 export JAVA_HOME="$HOME/.jdks/openjdk-23.0.1"      # PowerShell: $env:JAVA_HOME = "$env:USERPROFILE\.jdks\openjdk-23.0.1"
-./mvnw test             # 16 tests (6 core + 2 venue limit + 3 team points + 5 partner earnings); prints every tool result for all 4 users
+./mvnw test             # 20 tests (6 core + 2 venue limit + 3 team points + 5 partner earnings + 4 game-day context); prints every tool result for all 4 users
 ./mvnw clean package    # -> target/lava-mock.jar (clean avoids clashing with the VS Code Java extension's own build)
 ```
 Run it from the repo root with `"$JAVA_HOME/bin/java" -jar lava-mock/target/lava-mock.jar` (MCP over stdio).

@@ -7,6 +7,7 @@ package com.example.lavamock;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -84,7 +85,7 @@ public final class LavaMockServer {
     }
 
     /**
-     * The eight tools (five core + two team points + partner earnings history). Earning itself is not a
+     * The nine tools (five core + two team points + partner earnings history + game-day context). Earning itself is not a
      * tool: only a completed payment in the backend may credit points. Package-visible so tests can call
      * the real handlers.
      */
@@ -149,7 +150,15 @@ public final class LavaMockServer {
                                 + "points) at a MADE-UP rate times the partner's multiplier. Points are never "
                                 + "converted between programs.",
                         schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2003")),
-                        a -> service.partnerEarnings().list(a.get("lava_fan_id"))));
+                        a -> service.partnerEarnings().list(a.get("lava_fan_id"))),
+                tool(mcpMapper, jackson, "get_game_day_context",
+                        "SIMULATED: Read-only, records nothing. What a check-in at this venue would show: tier, "
+                                + "qualifying offers, the nearby mock dining partner, Bilt consent, points_choice, "
+                                + "earn_options (MADE-UP rate per program, with an earn tag for checkout) and the "
+                                + "fan's next home game there.",
+                        schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2003",
+                                "venue", "Venue name, e.g. Madison Square Garden")),
+                        a -> service.gameDayContext(a.get("lava_fan_id"), a.get("venue"), Instant.now())));
     }
 
     private static SyncToolSpecification tool(McpJsonMapper mcpMapper, JsonMapper jackson, String name,
