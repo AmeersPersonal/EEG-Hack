@@ -141,6 +141,23 @@ public class MCPCommunication {
 
     /**
      * ============================================================================
+     * @function: biltSignedIn
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   True when a Bilt member is signed in, so callers can skip Bilt calls (and their rate-limit
+     *   budget) when nobody is. No network.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Is there a real Bilt account to look things up in?
+     * ============================================================================
+     */
+    public boolean biltSignedIn() {
+        return tokens.signedIn();
+    }
+
+    /**
+     * ============================================================================
      * @function: call
      * @module: mcp
      * ----------------------------------------------------------------------------

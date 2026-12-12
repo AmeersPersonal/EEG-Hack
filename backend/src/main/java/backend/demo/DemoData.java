@@ -105,7 +105,7 @@ public class DemoData {
      *   Turns a demo answer into a clear success or error.
      * ============================================================================
      */
-    static HttpStatus httpStatus(Map<String, Object> result) {
+    public static HttpStatus httpStatus(Map<String, Object> result) {
         if (!"error".equals(result.get("status"))) {
             return HttpStatus.OK;
         }
