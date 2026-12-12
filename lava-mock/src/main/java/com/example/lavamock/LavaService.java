@@ -5,6 +5,7 @@
 package com.example.lavamock;
 
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -18,8 +19,9 @@ import java.util.Set;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The five mock LAVA operations. Each returns a JSON-friendly map with a {@code status} field:
- * "ok", "linked", "not_linked" or "error" (with a {@code reason}).
+ * The five core mock LAVA operations (team points live in {@link TeamPointsService}). Each returns
+ * a JSON-friendly map with a {@code status} field: "ok", "linked", "not_linked" or "error" (with a
+ * {@code reason}).
  */
 public class LavaService {
 
@@ -30,10 +32,13 @@ public class LavaService {
 
     private final IdentityStore identity;
     private final FanDocumentStore fans;
+    private final TeamPointsService teamPoints;
 
-    public LavaService(IdentityStore identity, FanDocumentStore fans) {
+    /** {@code clock} decides "today" for exchange caps and the rent-day bonus. Tests pass a fixed one. */
+    public LavaService(IdentityStore identity, FanDocumentStore fans, JsonMapper mapper, Clock clock) {
         this.identity = identity;
         this.fans = fans;
+        this.teamPoints = new TeamPointsService(identity, fans, mapper, clock);
     }
 
     /**
@@ -41,13 +46,23 @@ public class LavaService {
      * the SQLite DB from the .sql file, the working JSON from lava_fans.json.
      */
     public static LavaService open(DataPaths paths, JsonMapper mapper) {
+        return open(paths, mapper, Clock.systemUTC());
+    }
+
+    public static LavaService open(DataPaths paths, JsonMapper mapper, Clock clock) {
         return new LavaService(
                 new IdentityStore(paths.database(), paths.sqlScript()),
-                new FanDocumentStore(paths.fanDocuments(), paths.fanSeed(), mapper));
+                new FanDocumentStore(paths.fanDocuments(), paths.fanSeed(), mapper),
+                mapper, clock);
     }
 
     public IdentityStore identityStore() {
         return identity;
+    }
+
+    /** Team loyalty points and the exchange into Bilt Points. */
+    public TeamPointsService teamPoints() {
+        return teamPoints;
     }
 
     // ------------------------------------------------------------------ get_fan_profile
@@ -279,14 +294,14 @@ public class LavaService {
         return new ArrayList<>(teams);
     }
 
-    private static Map<String, Object> status(String status) {
+    static Map<String, Object> status(String status) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", status);
         out.put("data_notice", NOTICE);
         return out;
     }
 
-    private static Map<String, Object> ok() {
+    static Map<String, Object> ok() {
         return status("ok");
     }
 
