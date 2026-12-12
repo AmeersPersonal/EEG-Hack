@@ -17,9 +17,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import backend.auth.TokenManager;
-import backend.demo.DemoData;
-import backend.gaps.GapLog;
 import backend.mcp.BiltConnector;
+import backend.mcp.MCPCommunication;
 
 /**
  * ============================================================================
@@ -85,10 +84,8 @@ public class ChatManager {
 
     private final AiGateway gateway;
     private final RagManager rag;
-    private final BiltConnector bilt;
+    private final MCPCommunication mcp;
     private final TokenManager tokens;
-    private final GapLog gaps;
-    private final DemoData demo;
     private final Map<String, Conversation> conversations = new LinkedHashMap<>();
     private long generation;
 
@@ -104,14 +101,11 @@ public class ChatManager {
      *   Wiring only.
      * ============================================================================
      */
-    public ChatManager(AiGateway gateway, RagManager rag, BiltConnector bilt, TokenManager tokens, GapLog gaps,
-                       DemoData demo) {
+    public ChatManager(AiGateway gateway, RagManager rag, TokenManager tokens, MCPCommunication mcp) {
         this.gateway = gateway;
         this.rag = rag;
-        this.bilt = bilt;
         this.tokens = tokens;
-        this.gaps = gaps;
-        this.demo = demo;
+        this.mcp = mcp;
     }
 
     /**
@@ -136,7 +130,7 @@ public class ChatManager {
         boolean isNew = conversationId == null || conversationId.isBlank();
         String id = isNew ? UUID.randomUUID().toString() : conversationId;
         Conversation conversation = isNew
-                ? new Conversation(new ArrayList<>(), availableTools())
+                ? new Conversation(new ArrayList<>(), mcp.tools())
                 : conversations.get(id);
         if (conversation == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown conversation; start a new one.");
@@ -186,24 +180,6 @@ public class ChatManager {
 
     /**
      * ============================================================================
-     * @function: availableTools
-     * @module: ai
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Bilt tools when signed in, plus the simulated demo lookups.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   What the concierge can look up right now.
-     * ============================================================================
-     */
-    private List<BiltConnector.McpTool> availableTools() {
-        List<BiltConnector.McpTool> tools = new ArrayList<>(tokens.signedIn() ? bilt.listTools() : List.of());
-        tools.addAll(demo.tools());
-        return List.copyOf(tools);
-    }
-
-    /**
-     * ============================================================================
      * @function: userText
      * @module: ai
      * ----------------------------------------------------------------------------
@@ -226,7 +202,7 @@ public class ChatManager {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Executes one tool call; failures go back to the model as an error field and are logged as gaps.
+     *   Executes one tool call through MCPCommunication; failures go back to the model as an error.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Looks something up, and says so honestly when it can't.
@@ -234,16 +210,13 @@ public class ChatManager {
      */
     private Map<String, Object> runTool(JsonNode use, Map<String, String> turnCache) {
         String name = use.path("name").asString("");
-        Map<String, Object> response;
-        try {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> input = use.has("args") ? JSON.convertValue(use.path("args"), Map.class) : Map.of();
-            response = Map.of("result",
-                    demo.has(name) ? demo.call(name, input) : bilt.callTool(name, input, turnCache));
-        } catch (ResponseStatusException e) {
-            gaps.record("mcp.call-failed." + name, "mcp", "A Bilt tool call failed: " + name);
-            response = Map.of("error", String.valueOf(e.getReason()));
-        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> input = use.has("args") ? JSON.convertValue(use.path("args"), Map.class) : Map.of();
+        MCPCommunication.Result outcome = mcp.call(name, input, turnCache);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("source", outcome.source().name());
+        response.put("simulated", outcome.simulated());
+        response.put(outcome.ok() ? "result" : "error", outcome.ok() ? outcome.data() : outcome.error());
         Map<String, Object> result = new LinkedHashMap<>();
         if (use.has("id")) {
             result.put("id", use.path("id").asString());
