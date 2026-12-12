@@ -1,0 +1,299 @@
+/*
+ * SIMULATED / MOCK DATA: fictional people, example.com emails, no real credentials.
+ * Mock LAVA MCP server for the Bilt x LAVA hackathon prototype.
+ */
+package com.example.lavamock;
+
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The five mock LAVA operations. Each returns a JSON-friendly map with a {@code status} field:
+ * "ok", "linked", "not_linked" or "error" (with a {@code reason}).
+ */
+public class LavaService {
+
+    public static final Set<String> CONSENT_SCOPES = Set.of("profile_only", "profile_and_checkins", "full");
+    private static final Set<String> SCOPES_ALLOWING_CHECKINS = Set.of("profile_and_checkins", "full");
+    private static final List<String> MOCK_GATES = List.of("Gate A", "Gate B", "Gate C", "Gate D");
+    private static final String NOTICE = "SIMULATED data for a hackathon prototype. Not real Bilt or LAVA data.";
+
+    private final IdentityStore identity;
+    private final FanDocumentStore fans;
+
+    public LavaService(IdentityStore identity, FanDocumentStore fans) {
+        this.identity = identity;
+        this.fans = fans;
+    }
+
+    /**
+     * Builds the stores from resolved paths. Missing runtime files are created from the seeds:
+     * the SQLite DB from the .sql file, the working JSON from lava_fans.json.
+     */
+    public static LavaService open(DataPaths paths, JsonMapper mapper) {
+        return new LavaService(
+                new IdentityStore(paths.database(), paths.sqlScript()),
+                new FanDocumentStore(paths.fanDocuments(), paths.fanSeed(), mapper));
+    }
+
+    public IdentityStore identityStore() {
+        return identity;
+    }
+
+    // ------------------------------------------------------------------ get_fan_profile
+
+    public Map<String, Object> getFanProfile(String lavaFanId) {
+        Optional<Map<String, Object>> doc = fans.find(lavaFanId);
+        if (doc.isEmpty()) {
+            return error("fan_not_found", "No LAVA fan document for " + lavaFanId);
+        }
+        Map<String, Object> out = ok();
+        out.put("lava_fan_id", lavaFanId);
+        identity.findFan(lavaFanId).ifPresent(row -> {
+            out.put("team", row.get("team"));
+            out.put("league", row.get("league"));
+            out.put("pass_id", row.get("pass_id"));
+        });
+        out.put("document", doc.get());
+        return out;
+    }
+
+    // ------------------------------------------------------------------ get_team_offers
+
+    public Map<String, Object> getTeamOffers(String team) {
+        Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
+        String matchedTeam = null;
+        for (Map<String, Object> doc : fans.findAll()) {
+            Object docTeam = doc.get("team");
+            if (docTeam instanceof String t && team != null && t.equalsIgnoreCase(team.trim())) {
+                matchedTeam = t;
+                List<Object> offers = FanDocumentStore.asList(doc.get("offers"));
+                if (offers != null) {
+                    for (Object o : offers) {
+                        Map<String, Object> offer = FanDocumentStore.asMap(o);
+                        if (offer != null) {
+                            byId.putIfAbsent(String.valueOf(offer.get("offer_id")), offer);
+                        }
+                    }
+                }
+            }
+        }
+        Map<String, Object> out = ok();
+        out.put("team", matchedTeam != null ? matchedTeam : team);
+        out.put("offers", new ArrayList<>(byId.values()));
+        if (matchedTeam == null) {
+            out.put("note", "No mock offers for this team. Known teams: " + knownTeams());
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ get_linked_fan
+
+    public Map<String, Object> getLinkedFan(String biltMemberId) {
+        if (identity.findMember(biltMemberId).isEmpty()) {
+            return error("member_not_found", "No Bilt member " + biltMemberId);
+        }
+        Optional<Map<String, Object>> link = identity.findLinkByMember(biltMemberId);
+        if (link.isEmpty()) {
+            Map<String, Object> out = status("not_linked");
+            out.put("bilt_member_id", biltMemberId);
+            out.put("hint", "Ask the member for consent, then call link_accounts.");
+            return out;
+        }
+        Map<String, Object> out = status("linked");
+        out.putAll(link.get());
+        return out;
+    }
+
+    // ------------------------------------------------------------------ link_accounts
+
+    public Map<String, Object> linkAccounts(String biltMemberId, String lavaFanId, String consentScope) {
+        if (consentScope == null || !CONSENT_SCOPES.contains(consentScope)) {
+            return error("invalid_scope", "consent_scope must be one of " + CONSENT_SCOPES);
+        }
+        if (identity.findMember(biltMemberId).isEmpty()) {
+            return error("member_not_found", "No Bilt member " + biltMemberId);
+        }
+        if (identity.findFan(lavaFanId).isEmpty()) {
+            return error("fan_not_found", "No LAVA fan " + lavaFanId);
+        }
+        Optional<Map<String, Object>> existing = identity.findLinkByMember(biltMemberId);
+        if (existing.isPresent()) {
+            Map<String, Object> out = error("already_linked",
+                    biltMemberId + " is already linked to " + existing.get().get("lava_fan_id"));
+            out.put("existing_link", existing.get());
+            return out;
+        }
+        Optional<Map<String, Object>> fanLink = identity.findLinkByFan(lavaFanId);
+        if (fanLink.isPresent()) {
+            return error("already_linked", lavaFanId + " is already linked to another Bilt member");
+        }
+
+        String consentedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString();
+        try {
+            identity.insertLink(biltMemberId, lavaFanId, consentScope, consentedAt);
+        } catch (SQLException e) {
+            // Backstop: UNIQUE / FOREIGN KEY / CHECK constraints in SQLite still guard the data.
+            return error("constraint_violation", e.getMessage());
+        }
+        Map<String, Object> out = status("linked");
+        out.putAll(identity.findLinkByMember(biltMemberId).orElseThrow());
+        return out;
+    }
+
+    // ------------------------------------------------------------------ record_checkin
+
+    public Map<String, Object> recordCheckin(String lavaFanId, String venue) {
+        if (venue == null || venue.isBlank()) {
+            return error("missing_argument", "venue is required");
+        }
+        Map<String, Object> checkin = new LinkedHashMap<>();
+        Optional<Map<String, Object>> updated = fans.update(lavaFanId, doc -> {
+            List<Object> checkins = FanDocumentStore.asList(doc.get("checkins"));
+            if (checkins == null) {
+                checkins = new ArrayList<>();
+                doc.put("checkins", checkins);
+            }
+            checkin.put("date", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+            checkin.put("venue", venue.trim());
+            checkin.put("gate", MOCK_GATES.get(checkins.size() % MOCK_GATES.size()));
+            checkin.put("spend_usd", 0.0);
+            checkin.put("source", "record_checkin (simulated)");
+            checkins.add(checkin);
+        });
+        if (updated.isEmpty()) {
+            return error("fan_not_found", "No LAVA fan document for " + lavaFanId);
+        }
+        Map<String, Object> doc = updated.get();
+
+        Map<String, Object> profile = FanDocumentStore.asMap(doc.get("fan_profile"));
+        String tierLabel = profile == null ? null : (String) profile.get("tier");
+        Optional<Tier> tier = Tier.fromLabel(tierLabel);
+
+        List<Map<String, Object>> qualifying = new ArrayList<>();
+        List<Object> offers = FanDocumentStore.asList(doc.get("offers"));
+        if (offers != null && tier.isPresent()) {
+            for (Object o : offers) {
+                Map<String, Object> offer = FanDocumentStore.asMap(o);
+                if (offer == null) {
+                    continue;
+                }
+                Optional<Tier> required = Tier.fromLabel((String) offer.get("min_tier"));
+                if (required.isPresent() && tier.get().qualifiesFor(required.get())) {
+                    qualifying.add(offer);
+                }
+            }
+        }
+
+        Map<String, Object> out = ok();
+        out.put("lava_fan_id", lavaFanId);
+        out.put("team", doc.get("team"));
+        out.put("tier", tierLabel);
+        out.put("checkin", checkin);
+        out.put("total_checkins", FanDocumentStore.asList(doc.get("checkins")).size());
+        out.put("qualifying_offers", qualifying);
+        out.put("dining_partner", findDiningPartner(venue, doc));
+        out.put("bilt_rewards", biltRewards(lavaFanId));
+        return out;
+    }
+
+    /** Dining partner by the check-in venue, else by the fan's home venue from upcoming games. */
+    private Map<String, Object> findDiningPartner(String venue, Map<String, Object> doc) {
+        Optional<Map<String, Object>> partner = identity.findDiningPartnerByVenue(venue);
+        String matchedBy = "checkin_venue";
+        if (partner.isEmpty()) {
+            String home = homeVenue(doc);
+            if (home != null) {
+                partner = identity.findDiningPartnerByVenue(home);
+                matchedBy = "fan_home_venue";
+            }
+        }
+        if (partner.isEmpty()) {
+            Map<String, Object> none = new LinkedHashMap<>();
+            none.put("matched_by", "none");
+            none.put("note", "No mock dining partner near " + venue);
+            return none;
+        }
+        Map<String, Object> out = new LinkedHashMap<>(partner.get());
+        out.put("matched_by", matchedBy);
+        return out;
+    }
+
+    private static String homeVenue(Map<String, Object> doc) {
+        List<Object> games = FanDocumentStore.asList(doc.get("upcoming_games"));
+        if (games != null) {
+            for (Object g : games) {
+                Map<String, Object> game = FanDocumentStore.asMap(g);
+                if (game != null && Boolean.TRUE.equals(game.get("home")) && game.get("venue") instanceof String v) {
+                    return v;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Bilt-side perks only flow if the member consented to share check-ins. */
+    private Map<String, Object> biltRewards(String lavaFanId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Optional<Map<String, Object>> link = identity.findLinkByFan(lavaFanId);
+        if (link.isEmpty()) {
+            out.put("eligible", false);
+            out.put("reason", "not_linked");
+            return out;
+        }
+        String scope = (String) link.get().get("consent_scope");
+        if (!SCOPES_ALLOWING_CHECKINS.contains(scope)) {
+            out.put("eligible", false);
+            out.put("reason", "consent_scope_excludes_checkins");
+            out.put("consent_scope", scope);
+            return out;
+        }
+        out.put("eligible", true);
+        out.put("bilt_member_id", link.get().get("bilt_member_id"));
+        out.put("bilt_status", link.get().get("bilt_status"));
+        out.put("points_balance", link.get().get("points_balance"));
+        out.put("consent_scope", scope);
+        out.put("note", "Dining partner multiplier applies to the member's Bilt points (simulated).");
+        return out;
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private List<String> knownTeams() {
+        Set<String> teams = new LinkedHashSet<>();
+        for (Map<String, Object> doc : fans.findAll()) {
+            if (doc.get("team") instanceof String t) {
+                teams.add(t);
+            }
+        }
+        return new ArrayList<>(teams);
+    }
+
+    private static Map<String, Object> status(String status) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", status);
+        out.put("data_notice", NOTICE);
+        return out;
+    }
+
+    private static Map<String, Object> ok() {
+        return status("ok");
+    }
+
+    static Map<String, Object> error(String reason, String message) {
+        Map<String, Object> out = status("error");
+        out.put("reason", reason);
+        out.put("message", message);
+        return out;
+    }
+}
