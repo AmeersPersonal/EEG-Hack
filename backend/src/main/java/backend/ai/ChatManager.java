@@ -6,19 +6,15 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
-
-import com.anthropic.models.beta.messages.BetaContentBlockParam;
-import com.anthropic.models.beta.messages.BetaMessage;
-import com.anthropic.models.beta.messages.BetaMessageParam;
-import com.anthropic.models.beta.messages.BetaStopReason;
-import com.anthropic.models.beta.messages.BetaToolResultBlockParam;
-import com.anthropic.models.beta.messages.BetaToolUseBlock;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import backend.auth.TokenManager;
 import backend.gaps.GapLog;
@@ -42,6 +38,10 @@ public class ChatManager {
 
     private static final int MAX_MODEL_CALLS = 8;
     private static final int MAX_CONVERSATIONS = 50;
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Set<String> BLOCKED = Set.of(
+            "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII");
+    private static final String REFUSAL = "Sorry, I can't help with that request.";
     private static final String SYSTEM = """
             You are a Bilt Neighborhood-style concierge helping a member plan travel, LAVA entertainment \
             and local dining. Use the tools for facts about the member; never invent account data, \
@@ -77,7 +77,7 @@ public class ChatManager {
      *   One chat.
      * ============================================================================
      */
-    private record Conversation(List<BetaMessageParam> history, List<BiltConnector.McpTool> tools) {
+    private record Conversation(List<JsonNode> history, List<BiltConnector.McpTool> tools) {
     }
 
     private final AiGateway gateway;
@@ -135,36 +135,44 @@ public class ChatManager {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown conversation; start a new one.");
         }
 
-        List<BetaMessageParam> history = new ArrayList<>(conversation.history());
+        List<JsonNode> history = new ArrayList<>(conversation.history());
         history.add(userText(message));
         Map<String, String> turnCache = new HashMap<>();
 
         for (int call = 0; call < MAX_MODEL_CALLS; call++) {
-            BetaMessage response = gateway.complete(SYSTEM, history, conversation.tools());
-            BetaStopReason stop = response.stopReason().orElse(null);
-            if (BetaStopReason.REFUSAL.equals(stop)) {
-                return new Reply(conversationId, "Sorry, I can't help with that request.");
+            JsonNode response = gateway.complete(SYSTEM, history, conversation.tools());
+            JsonNode candidate = response.path("candidates").path(0);
+            String finish = candidate.path("finishReason").asString("");
+            if (response.path("promptFeedback").has("blockReason") || BLOCKED.contains(finish)) {
+                return new Reply(conversationId, REFUSAL);
             }
-            history.add(response.toParam());
-            List<BetaToolUseBlock> calls = response.content().stream()
-                    .flatMap(block -> block.toolUse().stream()).toList();
-            if (!BetaStopReason.TOOL_USE.equals(stop) || calls.isEmpty()) {
-                if (BetaStopReason.MAX_TOKENS.equals(stop)) {
-                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                            "The answer was cut off; try a narrower question.");
+            if (finish.equals("MAX_TOKENS")) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "The answer was cut off; try a narrower question.");
+            }
+            JsonNode content = candidate.path("content");
+            List<JsonNode> calls = new ArrayList<>();
+            StringBuilder text = new StringBuilder();
+            for (JsonNode part : content.path("parts")) {
+                if (part.has("functionCall")) {
+                    calls.add(part.path("functionCall"));
+                } else if (!part.path("thought").asBoolean(false)) {
+                    text.append(part.path("text").asString(""));
                 }
-                String text = response.content().stream()
-                        .flatMap(block -> block.text().stream())
-                        .map(block -> block.text())
-                        .collect(Collectors.joining("\n"));
+            }
+            if (!finish.equals("STOP") || calls.isEmpty() && text.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The AI gave no usable answer; try again.");
+            }
+            history.add(content);
+            if (calls.isEmpty()) {
                 conversations.put(id, new Conversation(history, conversation.tools()));
                 if (conversations.size() > MAX_CONVERSATIONS) {
                     conversations.remove(conversations.keySet().iterator().next());
                 }
-                return new Reply(id, text);
+                return new Reply(id, text.toString());
             }
-            history.add(BetaMessageParam.ofUserOfContentBlockParams(
-                    calls.stream().map(use -> runTool(use, turnCache)).toList()));
+            history.add(JSON.valueToTree(Map.of("role", "user",
+                    "parts", calls.stream().map(use -> runTool(use, turnCache)).toList())));
         }
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The concierge took too many steps; try again.");
     }
@@ -181,9 +189,10 @@ public class ChatManager {
      *   Adds relevant background to the member's question.
      * ============================================================================
      */
-    private BetaMessageParam userText(String message) {
+    private JsonNode userText(String message) {
         String context = "Today is " + LocalDate.now() + ".\n" + String.join("\n", rag.retrieve(message));
-        return BetaMessageParam.ofUser(message + "\n\n<context>\n" + context.strip() + "\n</context>");
+        String text = message + "\n\n<context>\n" + context.strip() + "\n</context>";
+        return JSON.valueToTree(Map.of("role", "user", "parts", List.of(Map.of("text", text))));
     }
 
     /**
@@ -192,22 +201,29 @@ public class ChatManager {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Executes one tool call; failures go back to the model as is_error results and are logged as gaps.
+     *   Executes one tool call; failures go back to the model as an error field and are logged as gaps.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Looks something up, and says so honestly when it can't.
      * ============================================================================
      */
-    private BetaContentBlockParam runTool(BetaToolUseBlock use, Map<String, String> turnCache) {
-        BetaToolResultBlockParam.Builder result = BetaToolResultBlockParam.builder().toolUseId(use.id());
+    private Map<String, Object> runTool(JsonNode use, Map<String, String> turnCache) {
+        String name = use.path("name").asString("");
+        Map<String, Object> response;
         try {
             @SuppressWarnings("unchecked")
-            Map<String, Object> input = use._input().convert(Map.class);
-            result.content(bilt.callTool(use.name(), input, turnCache));
+            Map<String, Object> input = use.has("args") ? JSON.convertValue(use.path("args"), Map.class) : Map.of();
+            response = Map.of("result", bilt.callTool(name, input, turnCache));
         } catch (ResponseStatusException e) {
-            gaps.record("mcp.call-failed." + use.name(), "mcp", "A Bilt tool call failed: " + use.name());
-            result.content(String.valueOf(e.getReason())).isError(true);
+            gaps.record("mcp.call-failed." + name, "mcp", "A Bilt tool call failed: " + name);
+            response = Map.of("error", String.valueOf(e.getReason()));
         }
-        return BetaContentBlockParam.ofToolResult(result.build());
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (use.has("id")) {
+            result.put("id", use.path("id").asString());
+        }
+        result.put("name", name);
+        result.put("response", response);
+        return Map.of("functionResponse", result);
     }
 }

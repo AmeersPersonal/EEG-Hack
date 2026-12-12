@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -95,6 +96,7 @@ public class Checkout {
     private final String lookupUrl;
     private final String partnerUserId;
 
+    private final Rewards rewards;
     private String accessToken;
     private Instant accessTokenExpiresAt;
 
@@ -115,7 +117,8 @@ public class Checkout {
                     @Value("${bilt.checkout.client-id:}") String clientId,
                     @Value("${bilt.checkout.client-secret:}") String clientSecret,
                     @Value("${bilt.checkout.lookup-url:}") String lookupUrl,
-                    @Value("${bilt.checkout.partner-user-id}") String partnerUserId) {
+                    @Value("${bilt.checkout.partner-user-id}") String partnerUserId,
+                    Rewards rewards) {
         requireStaging(tokenUrl);
         requireStaging(apiUrl);
         this.tokenUrl = tokenUrl;
@@ -124,6 +127,7 @@ public class Checkout {
         this.clientSecret = clientSecret;
         this.lookupUrl = lookupUrl;
         this.partnerUserId = partnerUserId;
+        this.rewards = rewards;
     }
 
     /**
@@ -203,7 +207,7 @@ public class Checkout {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Records a verified transition. Ignores older events; REVERSED is never overwritten and
-     *   COMPLETED only moves to REVERSED.
+     *   COMPLETED only moves to REVERSED. Accepted transitions settle the rewards ledger.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   A late or repeated message can't undo a payment's real state.
@@ -218,9 +222,33 @@ public class Checkout {
                 return;
             }
             sessions.put(sessionId, new Status(sessionId, status, at));
+            rewards.settle(sessionId, status);
             if (sessions.size() > 1000) {
                 sessions.remove(sessions.keySet().iterator().next());
             }
+        }
+    }
+
+    /**
+     * ============================================================================
+     * @function: addItems
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Records the items of an OPEN session in the rewards ledger, under the status lock so a
+     *   webhook cannot slip in between. 404 unknown session, 409 if no longer open.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Says what this payment is for, before it is paid.
+     * ============================================================================
+     */
+    public Rewards.Purchase addItems(String sessionId, List<Rewards.Item> items,
+                                     Map<Rewards.Partner, Long> redeemPoints) {
+        synchronized (sessions) {
+            if (!status(sessionId).status().equals("OPEN")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This checkout session is no longer open.");
+            }
+            return rewards.record(sessionId, items, redeemPoints);
         }
     }
 

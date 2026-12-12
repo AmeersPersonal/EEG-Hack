@@ -1,24 +1,22 @@
 package backend.ai;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
-import com.anthropic.core.JsonValue;
-import com.anthropic.errors.AnthropicException;
-import com.anthropic.errors.RateLimitException;
-import com.anthropic.models.beta.AnthropicBeta;
-import com.anthropic.models.beta.messages.BetaMessage;
-import com.anthropic.models.beta.messages.BetaMessageParam;
-import com.anthropic.models.beta.messages.BetaOutputConfig;
-import com.anthropic.models.beta.messages.BetaTool;
-import com.anthropic.models.beta.messages.MessageCreateParams;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import backend.mcp.BiltConnector;
 
@@ -28,20 +26,22 @@ import backend.mcp.BiltConnector;
  * @module: ai
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   Single point of contact with the Claude Messages API (official SDK, claude-opus-5-5,
- *   server-side refusal fallback). The API key stays server-side.
+ *   Single point of contact with the Google Gemini API (REST generateContent). Messages are raw
+ *   JSON so thought signatures are replayed exactly. The API key stays server-side and is sent
+ *   only in the x-goog-api-key header.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   Connects the concierge to its AI model.
+ *   Connects the concierge to Google Gemini.
  * ============================================================================
  */
 @Component
 public class AiGateway {
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final String apiKey;
-    private final String baseUrl;
-    private final String model;
-    private AnthropicClient client;
+    private final URI url;
 
     /**
      * ============================================================================
@@ -49,18 +49,17 @@ public class AiGateway {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Settings only; the client is built on first use so the app starts without credentials.
+     *   Builds the model URL. The app starts without a key; requests then fail with 503.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Wiring only.
      * ============================================================================
      */
-    public AiGateway(@Value("${anthropic.api-key:}") String apiKey,
-                     @Value("${anthropic.base-url:}") String baseUrl,
-                     @Value("${anthropic.model}") String model) {
+    public AiGateway(@Value("${gemini.api-key:}") String apiKey,
+                     @Value("${gemini.base-url}") String baseUrl,
+                     @Value("${gemini.model}") String model) {
         this.apiKey = apiKey;
-        this.baseUrl = baseUrl;
-        this.model = model;
+        this.url = URI.create(baseUrl + "/v1beta/models/" + model + ":generateContent");
     }
 
     /**
@@ -69,83 +68,92 @@ public class AiGateway {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   One non-streaming request with the given history and tools. SDK retries 429/5xx.
-     *   API failures become 429, or 503 with no upstream details.
+     *   One non-streaming generateContent call with store=false. Retries 429/502/503/504 twice.
+     *   Returns the response body. Failures become 429, or 503 with no upstream details.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Asks the AI for the next step of the conversation.
      * ============================================================================
      */
-    public BetaMessage complete(String system, List<BetaMessageParam> history, List<BiltConnector.McpTool> tools) {
-        MessageCreateParams.Builder params = MessageCreateParams.builder()
-                .model(model)
-                .maxTokens(16000L)
-                .system(system)
-                .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.MEDIUM).build())
-                .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
-                .fallbacksDefault()
-                .messages(history);
-        tools.forEach(tool -> params.addTool(toTool(tool)));
+    public JsonNode complete(String system, List<JsonNode> history, List<BiltConnector.McpTool> tools) {
+        if (apiKey.isBlank()) {
+            throw unavailable(null);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", system))));
+        body.put("contents", history);
+        if (!tools.isEmpty()) {
+            body.put("tools", List.of(Map.of("functionDeclarations", tools.stream().map(AiGateway::declaration).toList())));
+        }
+        body.put("generationConfig", Map.of("maxOutputTokens", 16000));
+        body.put("store", false);
+        HttpRequest request = HttpRequest.newBuilder(url)
+                .header("Content-Type", "application/json")
+                .header("x-goog-api-key", apiKey)
+                .timeout(Duration.ofSeconds(120))
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
+                .build();
         try {
-            return client().beta().messages().create(params.build());
-        } catch (RateLimitException e) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "The AI service is busy; retry shortly.", e);
-        } catch (AnthropicException e) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "The AI service is unavailable. Check ANTHROPIC_API_KEY.", e);
+            for (int attempt = 0; ; attempt++) {
+                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                int status = response.statusCode();
+                if (status == 200) {
+                    return JSON.readTree(response.body());
+                }
+                if ((status == 429 || status >= 502 && status <= 504) && attempt < 2) {
+                    Thread.sleep(1000L << attempt);
+                    continue;
+                }
+                if (status == 429) {
+                    throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                            "The AI service is busy; retry shortly.");
+                }
+                throw unavailable(null);
+            }
+        } catch (IOException e) {
+            throw unavailable(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw unavailable(e);
         }
     }
 
     /**
      * ============================================================================
-     * @function: client
+     * @function: declaration
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Lazy client: environment or `ant auth login` credentials, overridden by the configured key.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Signs in to the AI service.
-     * ============================================================================
-     */
-    private synchronized AnthropicClient client() {
-        if (client == null) {
-            AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder().fromEnv();
-            if (!apiKey.isBlank()) {
-                builder.apiKey(apiKey);
-            }
-            if (!baseUrl.isBlank()) {
-                builder.baseUrl(baseUrl);
-            }
-            client = builder.build();
-        }
-        return client;
-    }
-
-    /**
-     * ============================================================================
-     * @function: toTool
-     * @module: ai
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Converts an MCP tool and its JSON schema to a Messages API tool definition.
+     *   Converts an MCP tool to a Gemini function declaration, passing its JSON Schema through.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Tells the AI what it can look up.
      * ============================================================================
      */
-    private static BetaTool toTool(BiltConnector.McpTool tool) {
-        BetaTool.InputSchema.Builder schema = BetaTool.InputSchema.builder();
-        Map<String, Object> source = tool.inputSchema() == null ? Map.of() : tool.inputSchema();
-        source.forEach((key, value) -> {
-            if (!"type".equals(key)) {
-                schema.putAdditionalProperty(key, JsonValue.from(value));
-            }
-        });
-        return BetaTool.builder()
-                .name(tool.name())
-                .description(tool.description())
-                .inputSchema(schema.build())
-                .build();
+    private static Map<String, Object> declaration(BiltConnector.McpTool tool) {
+        Map<String, Object> declaration = new LinkedHashMap<>();
+        declaration.put("name", tool.name());
+        declaration.put("description", tool.description());
+        if (tool.inputSchema() != null && !tool.inputSchema().isEmpty()) {
+            declaration.put("parametersJsonSchema", tool.inputSchema());
+        }
+        return declaration;
+    }
+
+    /**
+     * ============================================================================
+     * @function: unavailable
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Builds the 503 error without upstream details.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Says the AI cannot be reached.
+     * ============================================================================
+     */
+    private static ResponseStatusException unavailable(Throwable cause) {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "The AI service is unavailable. Check GEMINI_API_KEY.", cause);
     }
 }
