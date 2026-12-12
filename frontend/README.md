@@ -16,16 +16,20 @@ If the backend is down or an endpoint doesn't exist yet, the UI shows sample dat
 
 ## API the frontend expects
 
-Field names match the Java records in `backend/`.
+Field names match the Java records in `backend/`. All of these are live on the `integration` branch.
 
-| Call | Backend | Status on `backend` branch |
-|---|---|---|
-| `GET /health` → 200 | health module | not exposed yet |
-| `POST /chat` `{conversationId, message}` → `{conversationId, reply}` | `ChatManager.chat(...)` → `Reply` | service exists, no controller yet |
-| `GET /events` → `Event[]` (`id, name, venue, city, date, perk, sample`) | `LavaConnector.events()` | service exists, no controller yet |
-| `POST /suggestions` `{preferences[], bought[]}` → `Suggestion[]` (`id, name, partner, reason, sample`) | `ProductSuggestion.suggest(...)` | **live** |
-| `POST /checkout/session` → `{sessionId, token, expiresAt}` | `Checkout.createSession()` → `Session` | service exists, no controller yet |
-| `GET /checkout/session/{id}` → `{sessionId, status, updatedAt}` | `Checkout.status(id)` → `Status` | service exists, no controller yet |
+| Call | Backend |
+|---|---|
+| `GET /health` → `{status, biltSignedIn}` | `health/HealthController` |
+| `GET /auth/status` → `{signedIn}`, `GET /auth/login` (302 to Bilt), `POST /auth/logout` | `auth/AuthController` |
+| `POST /chat` `{conversationId, message}` → `{conversationId, reply}` | `ai/ChatController` → `ChatManager` |
+| `GET /events` → `Event[]` | `adapters/EventsController` → `LavaConnector` |
+| `POST /suggestions` `{preferences[], bought[]}` → `Suggestion[]` | `ai/ProductSuggestion` |
+| `POST /checkout/session` → `{sessionId, token, expiresAt}` | `checkout/CheckoutController` → `Checkout` |
+| `GET /checkout/session/{id}` → `{sessionId, status, updatedAt}` | same |
+| `POST /checkout/session/{id}/items` `{items[]}` → `Purchase` (points per partner) | same → `Rewards` |
+
+When the backend is **down** (or a route is missing), each call falls back to labelled sample data. When the backend is **up but refuses** (for example 503 "Check GEMINI_API_KEY"), the UI shows the backend's reason instead of sample data.
 
 Security: the browser only ever receives the short-lived `cst_` checkout token. The client secret stays in the backend.
 

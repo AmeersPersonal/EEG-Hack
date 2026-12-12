@@ -28,4 +28,9 @@ export type CheckoutSession = { sessionId: string; token: string; expiresAt: str
 /** backend/checkout/Checkout.Status */
 export type CheckoutStatus = { sessionId: string; status: string; updatedAt: string }
 
-export type CartItem = { id: string; name: string; partner: Partner }
+/** backend/checkout/Rewards.Share and Rewards.Purchase */
+export type Share = { subtotalCents: number; pointsRedeemed: number; payableCents: number; pointsEarned: number }
+export type Purchase = { sessionId: string; status: string; shares: Partial<Record<Partner, Share>> }
+
+/** priceCents is a demo price until the catalog carries real prices (see backend gaps). */
+export type CartItem = { id: string; name: string; partner: Partner; priceCents: number }

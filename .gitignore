@@ -52,6 +52,8 @@ Thumbs.db
 # Secrets / local env (never commit real credentials)
 .env
 .env.*
+!.env.example
+.claude-*.tgz
 
 # Frontend
 node_modules/

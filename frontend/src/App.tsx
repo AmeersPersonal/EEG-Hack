@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from './api'
-import type { CartItem, CheckoutSession, LavaEvent, Suggestion } from './types'
+import type { CartItem, CheckoutSession, LavaEvent, Purchase, Suggestion } from './types'
 
-type Msg = { from: 'me' | 'concierge'; text: string }
+type Msg = { from: 'me' | 'concierge' | 'error'; text: string }
+
+// Demo prices until the catalog carries real ones.
+const EVENT_PRICE = 12000
+const PICK_PRICE = 3500
+const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
 export default function App() {
   const [online, setOnline] = useState<boolean | null>(null)
+  const [signedIn, setSignedIn] = useState<boolean | null>(null)
 
   // chat
   const [conversationId, setConversationId] = useState<string | null>(null)
@@ -25,14 +31,19 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([])
   const [session, setSession] = useState<api.Result<CheckoutSession> | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+  const [purchase, setPurchase] = useState<Purchase | null>(null)
+  const [checkoutError, setCheckoutError] = useState<string | null>(null)
 
   useEffect(() => {
     api.health().then(setOnline)
+    api.authStatus().then(setSignedIn)
     api.events().then(setEventList)
     loadPicks('basketball, dining')
   }, [])
 
-  useEffect(() => logEnd.current?.scrollIntoView({ behavior: 'smooth' }), [messages])
+  useEffect(() => {
+    logEnd.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
 
   function loadPicks(text: string) {
     const preferences = text.split(',').map((s) => s.trim()).filter(Boolean)
@@ -45,9 +56,17 @@ export default function App() {
     setDraft('')
     setMessages((m) => [...m, { from: 'me', text }])
     setSending(true)
-    const res = await api.chat(conversationId, text)
-    setConversationId(res.data.conversationId)
-    setMessages((m) => [...m, { from: 'concierge', text: res.data.reply }])
+    let res = await api.chat(conversationId, text)
+    if (res.error?.startsWith('Unknown conversation')) {
+      // The backend restarted or the member changed; start a fresh conversation.
+      res = await api.chat(null, text)
+    }
+    if (res.error) {
+      setMessages((m) => [...m, { from: 'error', text: res.error! }])
+    } else {
+      if (res.live) setConversationId(res.data.conversationId)
+      setMessages((m) => [...m, { from: 'concierge', text: res.data.reply }])
+    }
     setSending(false)
   }
 
@@ -57,19 +76,41 @@ export default function App() {
 
   async function checkout() {
     setStatus(null)
+    setPurchase(null)
+    setCheckoutError(null)
     const res = await api.createCheckout()
+    if (res.error) {
+      setSession(null)
+      setCheckoutError(res.error)
+      return
+    }
     setSession(res)
+    if (res.live) {
+      try {
+        setPurchase(await api.addItems(res.data.sessionId,
+          cart.map((c) => ({ partner: c.partner, description: c.name, amountCents: c.priceCents }))))
+      } catch (e) {
+        setCheckoutError(e instanceof Error ? e.message : String(e))
+      }
+    }
     const s = await api.checkoutStatus(res.data.sessionId)
     setStatus(s.data.status)
   }
+
+  const total = cart.reduce((sum, c) => sum + c.priceCents, 0)
 
   return (
     <div className="app">
       <header className="top">
         <h1>Bilt Concierge</h1>
-        <span className={`pill ${online ? 'ok' : 'off'}`}>
-          {online === null ? 'Checking backend…' : online ? 'Backend connected' : 'Backend offline: showing sample data'}
-        </span>
+        <div className="status">
+          {online && (signedIn
+            ? <button className="ghost" onClick={() => api.logout().then(() => setSignedIn(false))}>Bilt connected · Sign out</button>
+            : <a className="button ghost" href={api.loginUrl}>Sign in with Bilt</a>)}
+          <span className={`pill ${online ? 'ok' : 'off'}`}>
+            {online === null ? 'Checking backend…' : online ? 'Backend connected' : 'Backend offline: showing sample data'}
+          </span>
+        </div>
       </header>
 
       <main className="grid">
@@ -100,7 +141,7 @@ export default function App() {
                       <span className="muted">{e.venue} · {e.city} · {e.date}</span>
                       <span className="perk">{e.perk}</span>
                     </div>
-                    <button className="ghost" onClick={() => toggle({ id: e.id, name: e.name, partner: 'LAVA' })}>
+                    <button className="ghost" onClick={() => toggle({ id: e.id, name: e.name, partner: 'LAVA', priceCents: EVENT_PRICE })}>
                       {inCart(e.id) ? 'Remove' : 'Add'}
                     </button>
                   </li>
@@ -123,7 +164,7 @@ export default function App() {
                       <strong>{s.name}</strong>
                       <span className="muted">{s.partner} · {s.reason}</span>
                     </div>
-                    <button className="ghost" onClick={() => toggle({ id: s.id, name: s.name, partner: s.partner })}>
+                    <button className="ghost" onClick={() => toggle({ id: s.id, name: s.name, partner: s.partner, priceCents: PICK_PRICE })}>
                       {inCart(s.id) ? 'Remove' : 'Add'}
                     </button>
                   </li>
@@ -136,10 +177,18 @@ export default function App() {
             <h2>Cart ({cart.length})</h2>
             {cart.length === 0 ? <p className="muted">Add events or picks to your cart.</p> : (
               <ul className="list compact">
-                {cart.map((c) => <li key={c.id}><span>{c.name}</span><span className="muted">{c.partner}</span></li>)}
+                {cart.map((c) => <li key={c.id}><span>{c.name}</span><span className="muted">{c.partner} · {dollars(c.priceCents)}</span></li>)}
+                <li><strong>Total</strong><strong>{dollars(total)}</strong></li>
               </ul>
             )}
             <button className="primary" disabled={cart.length === 0} onClick={checkout}>Check out with Bilt</button>
+            {checkoutError && <p className="error small">{checkoutError}</p>}
+            {purchase && (
+              <p className="perk small">
+                Points to earn: {Object.entries(purchase.shares).filter(([, s]) => s && s.subtotalCents > 0)
+                  .map(([p, s]) => `${s!.pointsEarned} ${p}`).join(' · ')}
+              </p>
+            )}
             {session && (
               <p className="muted small">
                 Session {session.data.sessionId}{!session.live && ' (sample)'} · status {status ?? '…'} · expires {new Date(session.data.expiresAt).toLocaleTimeString()}

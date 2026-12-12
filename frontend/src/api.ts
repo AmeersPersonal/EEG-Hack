@@ -1,25 +1,37 @@
-import type { ChatReply, CheckoutSession, CheckoutStatus, LavaEvent, Shopper, Suggestion } from './types'
+import type { ChatReply, CheckoutSession, CheckoutStatus, LavaEvent, Purchase, Shopper, Suggestion } from './types'
 
 // All calls go to /api/*, which Vite proxies to the Spring backend in dev.
 // When an endpoint is missing or the backend is down, each call falls back to
 // clearly labelled sample data so the UI still works for a demo.
 const BASE = import.meta.env.VITE_API_BASE ?? '/api'
 
-export type Result<T> = { data: T; live: boolean }
+/** live: real backend data. error: the backend answered but refused (its reason is shown, not sample data). */
+export type Result<T> = { data: T; live: boolean; error?: string }
+
+/** Thrown when the backend is reachable but answers with an error (e.g. 503 "Check GEMINI_API_KEY"). */
+export class BackendError extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   })
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  if (!res.ok) {
+    // Spring errors are JSON with a "message". Anything else (Vite's proxy error when the
+    // backend is down, or Spring's "No static resource" 404 for a route that doesn't exist yet)
+    // means "not connected".
+    const body = await res.json().catch(() => null)
+    if (body?.message && !String(body.message).startsWith('No static resource')) throw new BackendError(body.message)
+    throw new Error(`${res.status} ${res.statusText}`)
+  }
   return res.json() as Promise<T>
 }
 
 async function withFallback<T>(call: () => Promise<T>, fallback: () => T): Promise<Result<T>> {
   try {
     return { data: await call(), live: true }
-  } catch {
+  } catch (e) {
+    if (e instanceof BackendError) return { data: fallback(), live: false, error: e.message }
     return { data: fallback(), live: false }
   }
 }
@@ -32,6 +44,29 @@ export async function health(): Promise<boolean> {
     return false
   }
 }
+
+/** GET /auth/status -> { signedIn }. Sign-in itself is a full-page visit to /api/auth/login. */
+export async function authStatus(): Promise<boolean | null> {
+  try {
+    const res = await fetch(`${BASE}/auth/status`)
+    return res.ok ? ((await res.json()) as { signedIn: boolean }).signedIn : null
+  } catch {
+    return null
+  }
+}
+
+export const loginUrl = `${BASE}/auth/login`
+
+export async function logout(): Promise<void> {
+  await fetch(`${BASE}/auth/logout`, { method: 'POST' }).catch(() => undefined)
+}
+
+/** POST /checkout/session/{id}/items { items } -> Purchase (Checkout.addItems): puts the cart on the session. */
+export const addItems = (sessionId: string, items: { partner: string; description: string; amountCents: number }[]) =>
+  request<Purchase>(`/checkout/session/${encodeURIComponent(sessionId)}/items`, {
+    method: 'POST',
+    body: JSON.stringify({ items }),
+  })
 
 /** POST /chat { conversationId, message } -> ChatReply (ChatManager.chat) */
 export const chat = (conversationId: string | null, message: string) =>
