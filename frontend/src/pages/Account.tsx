@@ -4,7 +4,7 @@ import { dollars, useStore } from '../store'
 import type { Accounts, Gap } from '../types'
 
 export default function Account() {
-  const { online, signedIn, refreshAuth } = useStore()
+  const { online, signedIn, refreshAuth, signIn, signInError } = useStore()
   const [accounts, setAccounts] = useState<Accounts | null>(null)
   const [gaps, setGaps] = useState<Gap[] | null>(null)
 
@@ -26,7 +26,9 @@ export default function Account() {
         ) : (
           <>
             <p className="muted">Not connected. Sign in on Bilt's own page; we never see your password.</p>
-            <a className="button" href={api.loginUrl}>Sign in with Bilt</a>
+            <button onClick={signIn}>Sign in with Bilt</button>
+            <p className="muted small">Bilt opens in a new tab. Approve there, then come back: this page updates by itself.</p>
+            {signInError && <p className="error small">{signInError}</p>}
           </>
         )}
 

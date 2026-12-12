@@ -1,6 +1,5 @@
 import { Link, useRoute, type Route } from './router'
 import { StoreProvider, useStore } from './store'
-import * as api from './api'
 import Home from './pages/Home'
 import Concierge from './pages/Concierge'
 import Events from './pages/Events'
@@ -36,7 +35,7 @@ export default function App() {
 
 function Shell() {
   const route = useRoute()
-  const { online, signedIn, cart } = useStore()
+  const { online, signedIn, cart, signIn } = useStore()
   const Page = PAGES[route]
   return (
     <div className="app">
@@ -51,7 +50,7 @@ function Shell() {
         </nav>
         <div className="status">
           <span className={`dot ${online ? 'ok' : online === false ? 'off' : ''}`} title={online ? 'Backend connected' : 'Backend offline: sample data'} />
-          {online && !signedIn && <a className="button ghost small-btn" href={api.loginUrl}>Sign in with Bilt</a>}
+          {online && !signedIn && <button className="ghost small-btn" onClick={signIn}>Sign in with Bilt</button>}
           <Link to="/account" className={`navicon ${route === '/account' ? 'active' : ''}`}>Account</Link>
           <Link to="/cart" className={`cartlink ${route === '/cart' || route === '/checkout' ? 'active' : ''}`}>
             Cart{cart.length > 0 && <span className="badge">{cart.length}</span>}

@@ -1,20 +1,19 @@
 {
   "products": [
-    { "id": "P-DINE-MSG", "name": "Pre-game dinner near Madison Square Garden", "partner": "BILT", "tags": ["dining", "basketball", "new york"] },
-    { "id": "P-DINE-MIA", "name": "Cuban dinner before the Heat game", "partner": "BILT", "tags": ["dining", "basketball", "miami"] },
-    { "id": "P-HOTEL-NYC", "name": "Midtown hotel night (Bilt Travel)", "partner": "BILT", "tags": ["travel", "hotel", "new york"] },
-    { "id": "P-RIDE", "name": "Ride to the arena", "partner": "BILT", "tags": ["travel", "basketball"] },
-    { "id": "P-COFFEE", "name": "Neighborhood coffee pass", "partner": "BILT", "tags": ["dining", "coffee"] },
-    { "id": "P-SCARF", "name": "Team scarf", "partner": "LAVA", "tags": ["basketball", "merch"] },
-    { "id": "P-PARK", "name": "Game-day parking", "partner": "LAVA", "tags": ["basketball", "parking"] },
-    { "id": "P-LOUNGE", "name": "Members lounge upgrade", "partner": "LAVA", "tags": ["basketball", "premium"] },
-    { "id": "P-CONC", "name": "Concessions bundle", "partner": "LAVA", "tags": ["basketball", "dining"] }
+    {"id": "jazz-ticket", "name": "Sample Jazz Night Ticket", "partner": "LAVA", "tags": ["music", "nightlife"]},
+    {"id": "game-ticket", "name": "Sample Basketball Ticket", "partner": "LAVA", "tags": ["sports"]},
+    {"id": "lounge-pass", "name": "Sample Arena Lounge Pass", "partner": "LAVA", "tags": ["sports", "drinks"]},
+    {"id": "tasting-pass", "name": "Sample Food Festival Pass", "partner": "LAVA", "tags": ["food"]},
+    {"id": "dinner-credit", "name": "Sample Neighborhood Dinner", "partner": "BILT", "tags": ["food", "dining"]},
+    {"id": "cocktail-bar", "name": "Sample Cocktail Bar Tab", "partner": "BILT", "tags": ["drinks", "nightlife"]},
+    {"id": "fitness-class", "name": "Sample Fitness Class", "partner": "BILT", "tags": ["fitness", "wellness"]}
   ],
   "shoppers": [
-    { "preferences": ["basketball", "dining"], "bought": ["P-DINE-MSG", "P-CONC"] },
-    { "preferences": ["basketball", "parking"], "bought": ["P-PARK", "P-SCARF"] },
-    { "preferences": ["travel", "hotel"], "bought": ["P-HOTEL-NYC", "P-RIDE"] },
-    { "preferences": ["dining", "coffee"], "bought": ["P-COFFEE", "P-DINE-MIA"] },
-    { "preferences": ["basketball", "premium"], "bought": ["P-LOUNGE", "P-DINE-MSG"] }
+    {"preferences": ["music", "nightlife"], "bought": ["jazz-ticket", "cocktail-bar"]},
+    {"preferences": ["music", "food"], "bought": ["jazz-ticket", "dinner-credit"]},
+    {"preferences": ["sports", "drinks"], "bought": ["game-ticket", "lounge-pass"]},
+    {"preferences": ["sports", "food"], "bought": ["game-ticket", "dinner-credit"]},
+    {"preferences": ["food", "dining"], "bought": ["tasting-pass", "dinner-credit"]},
+    {"preferences": ["fitness", "wellness"], "bought": ["fitness-class"]}
   ]
 }

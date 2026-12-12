@@ -55,6 +55,9 @@ Thumbs.db
 !.env.example
 .claude-*.tgz
 
+# Claude Code MCP config (machine-specific absolute paths)
+.mcp.json
+
 # Frontend
 node_modules/
 frontend/dist/

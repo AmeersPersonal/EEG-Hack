@@ -8,21 +8,19 @@ import java.util.function.LongSupplier;
  * @module: mcp
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   Token bucket: 60 permits, refilled continuously at 60 per minute, so bursts
- *   never exceed Bilt's 60 calls/min/member cap. The clock is injected (nanoseconds)
- *   so tests can drive time. Thread-safe.
+ *   Token bucket: capacity 30, refill 30/min, so no 60-second window can exceed 60 calls.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   Keeps the concierge inside Bilt's usage limit so a member is never cut off.
+ *   Keeps us within Bilt's limits so a member is never throttled or blocked.
  * ============================================================================
  */
-public class RateLimiter {
+final class RateLimiter {
 
-    private static final double CAPACITY = 60;
-    private static final double PER_NANO = 60.0 / 60_000_000_000L;
+    private static final int CAPACITY = 30;
+    private static final double NANOS_PER_TOKEN = 60e9 / 30;
 
-    private final LongSupplier clock;
-    private double permits = CAPACITY;
+    private final LongSupplier nanoTime;
+    private double available = CAPACITY;
     private long last;
 
     /**
@@ -31,15 +29,15 @@ public class RateLimiter {
      * @module: mcp
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Starts with a full bucket at the clock's current reading.
+     *   Takes a monotonic nanosecond source.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Sets up the call budget.
+     *   Lets tests prove the limit.
      * ============================================================================
      */
-    public RateLimiter(LongSupplier clock) {
-        this.clock = clock;
-        this.last = clock.getAsLong();
+    RateLimiter(LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
+        this.last = nanoTime.getAsLong();
     }
 
     /**
@@ -48,20 +46,20 @@ public class RateLimiter {
      * @module: mcp
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Refills by elapsed time, then takes one permit if available. Never blocks.
+     *   Non-blocking; refills by elapsed time, then takes one token if present.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Says whether one more Bilt call fits in this minute's budget.
+     *   May we call Bilt right now?
      * ============================================================================
      */
-    public synchronized boolean tryAcquire() {
-        long now = clock.getAsLong();
-        permits = Math.min(CAPACITY, permits + (now - last) * PER_NANO);
+    synchronized boolean tryAcquire() {
+        long now = nanoTime.getAsLong();
+        available = Math.min(CAPACITY, available + (now - last) / NANOS_PER_TOKEN);
         last = now;
-        if (permits < 1) {
+        if (available < 1) {
             return false;
         }
-        permits -= 1;
+        available--;
         return true;
     }
 }

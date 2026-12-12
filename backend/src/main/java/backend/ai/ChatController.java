@@ -1,6 +1,7 @@
 package backend.ai;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -12,21 +13,16 @@ import org.springframework.web.server.ResponseStatusException;
  * @module: ai
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   POST /chat {conversationId?, message} -> ChatManager.Reply. Rejects empty or
- *   over-4000-character messages with 400. Errors from Gemini/MCP pass through as their
- *   ResponseStatusException status and reason.
+ *   HTTP entry point for chat. JSON only, which forces a CORS preflight for cross-site pages.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   The chat box: the member types, the concierge answers.
+ *   What the app calls when a member sends a message.
  * ============================================================================
  */
 @RestController
 public class ChatController {
 
-    record ChatRequest(String conversationId, String message) {
-    }
-
-    private final ChatManager chat;
+    private final ChatManager chats;
 
     /**
      * ============================================================================
@@ -34,14 +30,29 @@ public class ChatController {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Injects ChatManager.
+     *   Constructor injection.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Wires up the chat.
+     *   Wiring only.
      * ============================================================================
      */
-    public ChatController(ChatManager chat) {
-        this.chat = chat;
+    ChatController(ChatManager chats) {
+        this.chats = chats;
+    }
+
+    /**
+     * ============================================================================
+     * @function: ChatRequest
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Body: optional conversationId and required message.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The member's message.
+     * ============================================================================
+     */
+    record ChatRequest(String conversationId, String message) {
     }
 
     /**
@@ -50,18 +61,17 @@ public class ChatController {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Validates the message and runs one concierge turn.
+     *   POST /chat. 400 if the message is blank or over 4000 characters.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Sends one message and returns the concierge's answer.
+     *   Sends a message to the concierge.
      * ============================================================================
      */
-    @PostMapping("/chat")
-    public ChatManager.Reply chat(@RequestBody ChatRequest request) {
-        String message = request.message() == null ? "" : request.message().strip();
-        if (message.isEmpty() || message.length() > 4000) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Send a message of 1 to 4000 characters.");
+    @PostMapping(path = "/chat", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ChatManager.Reply chat(@RequestBody ChatRequest request) {
+        if (request.message() == null || request.message().isBlank() || request.message().length() > 4000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "message must be 1-4000 characters");
         }
-        return chat.chat(request.conversationId(), message);
+        return chats.chat(request.conversationId(), request.message());
     }
 }

@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -15,24 +16,15 @@ import org.springframework.web.bind.annotation.RestController;
  * @module: checkout
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   HTTP face of Checkout and Rewards. The browser only ever gets Session
- *   (sessionId, cst_ token, expiresAt); the client secret never leaves Checkout.
- *     POST /checkout/session              -> Session
- *     GET  /checkout/session/{id}         -> Status
- *     POST /checkout/session/{id}/cancel  -> Status
- *     POST /checkout/session/{id}/items   {items[], redeemPoints{}} -> Purchase
- *     GET  /checkout/session/{id}/items   -> Purchase
- *     GET  /rewards                       -> points and spend per partner
+ *   Local HTTP API for the UI. POSTs require an X-Concierge header so cross-site forms cannot
+ *   trigger them.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   "Check out with Bilt": opens a secure guest checkout and tracks points earned.
+ *   The app's "pay" and "did it work?" buttons.
  * ============================================================================
  */
 @RestController
 public class CheckoutController {
-
-    record ItemsRequest(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
-    }
 
     private final Checkout checkout;
     private final Rewards rewards;
@@ -43,15 +35,30 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Injects Checkout and Rewards.
+     *   Constructor injection.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Wires up checkout.
+     *   Wiring only.
      * ============================================================================
      */
-    public CheckoutController(Checkout checkout, Rewards rewards) {
+    CheckoutController(Checkout checkout, Rewards rewards) {
         this.checkout = checkout;
         this.rewards = rewards;
+    }
+
+    /**
+     * ============================================================================
+     * @function: ItemsRequest
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Body: items, plus optional points to redeem per partner.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   What is being bought and which points to use.
+     * ============================================================================
+     */
+    record ItemsRequest(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
     }
 
     /**
@@ -60,15 +67,15 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Creates a staging session (Idempotency-Key set inside Checkout). 503 if creds/lookup URL unset.
+     *   POST /checkout/sessions. Returns {sessionId, checkoutUrl, expiresAt}.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Opens a checkout.
+     *   Starts paying.
      * ============================================================================
      */
-    @PostMapping("/checkout/session")
-    public Checkout.Session create() {
-        return checkout.createSession();
+    @PostMapping("/checkout/sessions")
+    Checkout.Session create(@RequestHeader("X-Concierge") String marker, @RequestBody ItemsRequest request) {
+        return checkout.createSession(request.items(), request.redeemPoints());
     }
 
     /**
@@ -77,49 +84,15 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Local session status; 404 if unknown.
+     *   GET /checkout/sessions/{id}. Reconciles with Bilt while the session is OPEN.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Shows whether payment is open, done or cancelled.
+     *   Shows the payment result.
      * ============================================================================
      */
-    @GetMapping("/checkout/session/{id}")
-    public Checkout.Status status(@PathVariable String id) {
-        return checkout.status(id);
-    }
-
-    /**
-     * ============================================================================
-     * @function: cancel
-     * @module: checkout
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Cancels at Bilt and locally.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Cancels a checkout.
-     * ============================================================================
-     */
-    @PostMapping("/checkout/session/{id}/cancel")
-    public Checkout.Status cancel(@PathVariable String id) {
-        return checkout.cancel(id);
-    }
-
-    /**
-     * ============================================================================
-     * @function: addItems
-     * @module: checkout
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Records the cart against an OPEN session and computes points per partner.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Puts the cart on the bill and shows points to earn or spend.
-     * ============================================================================
-     */
-    @PostMapping("/checkout/session/{id}/items")
-    public Rewards.Purchase addItems(@PathVariable String id, @RequestBody ItemsRequest request) {
-        return checkout.addItems(id, request.items(), request.redeemPoints());
+    @GetMapping("/checkout/sessions/{sessionId}")
+    Checkout.Status status(@PathVariable String sessionId) {
+        return checkout.refresh(sessionId);
     }
 
     /**
@@ -128,15 +101,15 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   The recorded purchase for a session; 404 if none.
+     *   GET /checkout/sessions/{id}/rewards.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Shows what's on the bill.
+     *   Shows the split receipt.
      * ============================================================================
      */
-    @GetMapping("/checkout/session/{id}/items")
-    public Rewards.Purchase purchase(@PathVariable String id) {
-        return rewards.purchase(id);
+    @GetMapping("/checkout/sessions/{sessionId}/rewards")
+    Rewards.Purchase purchase(@PathVariable String sessionId) {
+        return rewards.purchase(sessionId);
     }
 
     /**
@@ -145,14 +118,14 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Points and paid cents per partner (in-memory demo ledger).
+     *   GET /rewards. Both partner accounts from the local ledger.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Shows points balances.
+     *   Your points and what each partner has been paid.
      * ============================================================================
      */
     @GetMapping("/rewards")
-    public Map<Rewards.Partner, Rewards.Account> accounts() {
+    Map<Rewards.Partner, Rewards.Account> accounts() {
         return rewards.accounts();
     }
 }
