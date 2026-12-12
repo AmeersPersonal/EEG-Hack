@@ -67,7 +67,7 @@ class AllUsersToolRunTest {
     @Test
     void runsEveryToolForAllFourUsers() {
         assertEquals(List.of("get_fan_profile", "get_team_offers", "get_linked_fan", "link_accounts", "record_checkin",
-                "get_team_points", "get_rewards_catalog", "get_partner_earnings"),
+                "get_team_points", "get_rewards_catalog", "get_partner_earnings", "get_game_day_context"),
                 List.copyOf(tools.keySet()));
         tools.values().forEach(t -> assertTrue(t.tool().description().startsWith("SIMULATED"), t.tool().name()));
 
