@@ -57,10 +57,8 @@ public class GapLog {
      * ============================================================================
      */
     public GapLog() {
-        record("checkout.no-cart", "checkout",
-                "Cart SDK sessions pay an existing check (lookupUrl or reservation); an itinerary or item cart cannot be sent.");
-        record("checkout.kit-token", "checkout",
-                "Documented Checkout Kit entry points take a checkout URL, not the cst_ handoff token the Cart SDK returns.");
+        record("checkout.no-cancel", "checkout",
+                "The Checkout SDK partner API has no cancel call; an abandoned session stays open until it expires.");
         record("checkout.no-split", "checkout",
                 "A checkout session cannot split a payment between Bilt and LAVA or apply a points discount.");
         record("lava.no-payments-api", "checkout",

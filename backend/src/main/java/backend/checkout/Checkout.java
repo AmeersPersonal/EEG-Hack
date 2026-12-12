@@ -9,11 +9,15 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -29,17 +33,19 @@ import tools.jackson.databind.json.JsonMapper;
  * @module: checkout
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   Bilt Cart SDK client (staging only) and in-memory session status. The only code that reads
+ *   Bilt Checkout SDK client (staging only) and in-memory session status. The only code that reads
  *   the client secret. Never logs tokens.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   Lets a member pay their restaurant check through Bilt's own checkout, in guest mode.
+ *   Lets a member pay for their items on Bilt's own checkout page.
  * ============================================================================
  */
 @Component
 public class Checkout {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Logger log = LoggerFactory.getLogger(Checkout.class);
+    private static final String SESSIONS_PATH = "/partner/checkout/v1/checkout-sessions";
 
     /**
      * ============================================================================
@@ -47,28 +53,29 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Create response for the UI: sessionId, cst_ handoff token, expiry.
+     *   Create response for the UI: sessionId, checkout page URL (carries the one-time launchCode
+ *   in its fragment, valid about 5 minutes), session expiry.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   A ticket to open the payment screen, valid for about 30 minutes.
+     *   The link that opens the payment screen. Open it right away.
      * ============================================================================
      */
-    public record Session(String sessionId, String token, String expiresAt) {
+    public record Session(String sessionId, String checkoutUrl, String expiresAt) {
         /**
          * ====================================================================
          * @function: toString
          * @module: checkout
          * --------------------------------------------------------------------
          * [DEV SUMMARY]:
-         *   Redacts the token so it cannot leak through logging.
+         *   Redacts the checkout URL so the launch code cannot leak through logging.
          *
          * [CLIENT / PRODUCT SUMMARY]:
-         *   Keeps the payment ticket private.
+         *   Keeps the payment link private.
          * ====================================================================
          */
         @Override
         public String toString() {
-            return "Session[" + sessionId + ", token=redacted]";
+            return "Session[" + sessionId + ", checkoutUrl=redacted]";
         }
     }
 
@@ -78,7 +85,7 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Last known status (OPEN, COMPLETED, CANCELLED, EXPIRED, REVERSED) and its event time.
+     *   Last known status (OPEN, COMPLETED, CANCELLED, EXPIRED, FAILED, REVERSED) and its event time.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Where the payment stands.
@@ -91,10 +98,11 @@ public class Checkout {
     private final Map<String, Status> sessions = new LinkedHashMap<>();
     private final URI tokenUrl;
     private final URI apiUrl;
+    private final URI pageUrl;
     private final String clientId;
     private final String clientSecret;
-    private final String lookupUrl;
-    private final String partnerUserId;
+    private final String customerId;
+    private final Map<String, Instant> lastRead = new ConcurrentHashMap<>();
 
     private final Rewards rewards;
     private String accessToken;
@@ -106,7 +114,8 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Constructor injection. lookupUrl pins the single merchant check; callers cannot override it.
+     *   Constructor injection. Bilt derives the merchant from the client credentials. All three URLs
+     *   must be staging.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Payments can only go to the demo merchant.
@@ -114,19 +123,20 @@ public class Checkout {
      */
     public Checkout(@Value("${bilt.checkout.token-url}") URI tokenUrl,
                     @Value("${bilt.checkout.api-url}") URI apiUrl,
+                    @Value("${bilt.checkout.page-url}") URI pageUrl,
                     @Value("${bilt.checkout.client-id:}") String clientId,
                     @Value("${bilt.checkout.client-secret:}") String clientSecret,
-                    @Value("${bilt.checkout.lookup-url:}") String lookupUrl,
-                    @Value("${bilt.checkout.partner-user-id}") String partnerUserId,
+                    @Value("${bilt.checkout.customer-id}") String customerId,
                     Rewards rewards) {
         requireStaging(tokenUrl);
         requireStaging(apiUrl);
+        requireStaging(pageUrl);
         this.tokenUrl = tokenUrl;
         this.apiUrl = apiUrl;
+        this.pageUrl = pageUrl;
         this.clientId = clientId;
         this.clientSecret = clientSecret;
-        this.lookupUrl = lookupUrl;
-        this.partnerUserId = partnerUserId;
+        this.customerId = customerId;
         this.rewards = rewards;
     }
 
@@ -136,45 +146,76 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   POST /partner/cart/v1/checkout-sessions with a new Idempotency-Key per attempt, reused
-     *   for up to 2 retries on 429/502/503/504.
+     *   Validates the items and points, then POSTs /partner/checkout/v1/checkout-sessions with a new
+     *   orderId and Idempotency-Key, both reused for up to 2 retries on 429/502/503/504. Line items
+     *   carry full prices: redeemed points exist only in the local ledger. 400 bad items, 409 too few
+     *   points.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Starts a payment without ever creating it twice.
+     *   Starts a payment for exactly these items, without ever creating it twice.
      * ============================================================================
      */
-    public Session createSession() {
-        if (lookupUrl.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "BILT_CHECKOUT_LOOKUP_URL is not set.");
+    public Session createSession(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
+        rewards.quote(items, redeemPoints);
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (Rewards.Item item : items) {
+            String title = item.description();
+            if (title == null || title.isBlank() || title.length() > 100) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Each item needs a description of 1 to 100 characters.");
+            }
+            lines.add(Map.of("integratorSkuId", "item-" + (lines.size() + 1), "title", title,
+                    "lineItemType", "PRODUCT", "quantity", 1, "unitPriceCents", item.amountCents(),
+                    "amountCents", item.amountCents(), "currency", "USD"));
         }
-        String body = JSON.writeValueAsString(
-                Map.of("user", Map.of("partnerUserId", partnerUserId), "lookupUrl", lookupUrl));
-        JsonNode json = post("/partner/cart/v1/checkout-sessions", body, UUID.randomUUID().toString());
-        Session session = new Session(json.required("sessionId").asString(), json.required("token").asString(),
-                json.required("expiresAt").asString());
+        String body = JSON.writeValueAsString(Map.of("integratorCustomerId", customerId,
+                "orderId", "order_" + UUID.randomUUID(), "lineItems", lines));
+        JsonNode data = exchange(SESSIONS_PATH, body, UUID.randomUUID().toString()).required("data");
+        String sessionId = data.required("sessionId").asString();
+        String checkoutUrl = pageUrl.resolve(encode(sessionId)) + "#launchCode=" + data.required("launchCode").asString();
+        Session session = new Session(sessionId, checkoutUrl, data.required("expiresAt").asString());
         synchronized (sessions) {
-            sessions.putIfAbsent(session.sessionId(), new Status(session.sessionId(), "OPEN", Instant.EPOCH));
+            sessions.putIfAbsent(sessionId, new Status(sessionId, "OPEN", Instant.EPOCH));
+            rewards.record(sessionId, items, redeemPoints);
+            rewards.settle(sessionId, sessions.get(sessionId).status());
         }
         return session;
     }
 
     /**
      * ============================================================================
-     * @function: cancel
+     * @function: refresh
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Cancels a session this server knows. The final state still arrives by webhook.
+     *   Local status; while OPEN, reconciles with GET checkout-sessions/{id}, at most once per 5s per
+     *   session. A failed read returns the local state. 404 if unknown.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Lets the member back out before paying.
+     *   Asks Bilt whether the payment has gone through, even without a webhook.
      * ============================================================================
      */
-    public Status cancel(String sessionId) {
-        status(sessionId);
-        post("/partner/cart/v1/checkout-sessions/" + URLEncoder.encode(sessionId, StandardCharsets.UTF_8) + "/cancel",
-                "", null);
-        apply(sessionId, "CANCELLED", Instant.EPOCH);
+    public Status refresh(String sessionId) {
+        Status local = status(sessionId);
+        Instant now = Instant.now();
+        Instant last = lastRead.get(sessionId);
+        if (!local.status().equals("OPEN") || last != null && now.isBefore(last.plusSeconds(5))) {
+            return local;
+        }
+        lastRead.put(sessionId, now);
+        try {
+            String remote = exchange(SESSIONS_PATH + "/" + encode(sessionId), null, null)
+                    .required("data").required("status").asString();
+            switch (remote) {
+                case "COMPLETED", "CAPTURED" -> apply(sessionId, "COMPLETED", now);
+                case "CANCELLED", "EXPIRED", "FAILED", "REVERSED" -> apply(sessionId, remote, now);
+                default -> {
+                    // still open
+                }
+            }
+        } catch (ResponseStatusException | JacksonException e) {
+            log.warn("Could not read checkout session {}: {}", sessionId, e.getMessage());
+        }
         return status(sessionId);
     }
 
@@ -184,7 +225,7 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Local state from create/cancel/webhooks; no Bilt polling. 404 if unknown.
+     *   Local state from create/reads/webhooks; no network. 404 if unknown.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Has the payment gone through?
@@ -224,7 +265,9 @@ public class Checkout {
             sessions.put(sessionId, new Status(sessionId, status, at));
             rewards.settle(sessionId, status);
             if (sessions.size() > 1000) {
-                sessions.remove(sessions.keySet().iterator().next());
+                String oldest = sessions.keySet().iterator().next();
+                sessions.remove(oldest);
+                lastRead.remove(oldest);
             }
         }
     }
@@ -249,29 +292,6 @@ public class Checkout {
             }
             apply(sessionId, "COMPLETED", Instant.now());
             return status(sessionId);
-        }
-    }
-
-    /**
-     * ============================================================================
-     * @function: addItems
-     * @module: checkout
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Records the items of an OPEN session in the rewards ledger, under the status lock so a
-     *   webhook cannot slip in between. 404 unknown session, 409 if no longer open.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Says what this payment is for, before it is paid.
-     * ============================================================================
-     */
-    public Rewards.Purchase addItems(String sessionId, List<Rewards.Item> items,
-                                     Map<Rewards.Partner, Long> redeemPoints) {
-        synchronized (sessions) {
-            if (!status(sessionId).status().equals("OPEN")) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "This checkout session is no longer open.");
-            }
-            return rewards.record(sessionId, items, redeemPoints);
         }
     }
 
@@ -302,7 +322,8 @@ public class Checkout {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   client_credentials grant, cached until 1 minute before expiry.
+     *   client_credentials grant without a scope (Bilt binds it to the client), cached until 1 minute
+     *   before expiry.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Proves to Bilt that the request comes from our server.
@@ -316,10 +337,8 @@ public class Checkout {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "BILT_CHECKOUT_CLIENT_ID and BILT_CHECKOUT_CLIENT_SECRET are not set.");
         }
-        String form = "grant_type=client_credentials"
-                + "&client_id=" + URLEncoder.encode(clientId, StandardCharsets.UTF_8)
-                + "&client_secret=" + URLEncoder.encode(clientSecret, StandardCharsets.UTF_8)
-                + "&scope=" + URLEncoder.encode("cart:sessions:read cart:sessions:write", StandardCharsets.UTF_8);
+        String form = "grant_type=client_credentials&client_id=" + encode(clientId)
+                + "&client_secret=" + encode(clientSecret);
         HttpResponse<String> response = send(HttpRequest.newBuilder(tokenUrl)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(form)));
@@ -335,22 +354,24 @@ public class Checkout {
 
     /**
      * ============================================================================
-     * @function: post
+     * @function: exchange
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Authenticated partner-gateway POST with bounded retry. Passes through Bilt's error code.
+     *   Authenticated partner-gateway call: POST with a body, GET when body is null. POSTs retry on
+     *   429/502/503/504 with the same key. Passes through Bilt's error code.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   One request to Bilt's payment service.
      * ============================================================================
      */
-    private JsonNode post(String path, String body, String idempotencyKey) {
+    private JsonNode exchange(String path, String body, String idempotencyKey) {
         for (int attempt = 0; ; attempt++) {
             HttpRequest.Builder request = HttpRequest.newBuilder(apiUrl.resolve(path))
-                    .header("Authorization", "Bearer " + accessToken())
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body));
+                    .header("Authorization", "Bearer " + accessToken());
+            if (body != null) {
+                request.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+            }
             if (idempotencyKey != null) {
                 request.header("Idempotency-Key", idempotencyKey);
             }
@@ -402,6 +423,22 @@ public class Checkout {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Interrupted.", e);
         }
+    }
+
+    /**
+     * ============================================================================
+     * @function: encode
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   URL-encodes one value as UTF-8.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Plumbing.
+     * ============================================================================
+     */
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     /**

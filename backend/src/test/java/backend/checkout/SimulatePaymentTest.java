@@ -38,7 +38,7 @@ class SimulatePaymentTest {
     @Test
     void completesOpenSessionOnce() {
         URI local = URI.create("http://127.0.0.1:1");
-        Checkout checkout = new Checkout(local, local, "", "", "", "guest", new Rewards(1, 1, 1));
+        Checkout checkout = new Checkout(local, local, local, "", "", "guest", new Rewards(1, 1, 1));
         WebhookController controller = new WebhookController(checkout, "");
         checkout.apply("cs_1", "OPEN", Instant.EPOCH);
 

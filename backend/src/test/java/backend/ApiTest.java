@@ -1,7 +1,6 @@
 package backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -90,7 +89,7 @@ class ApiTest {
         registry.add("bilt.checkout.api-url", () -> url);
         registry.add("bilt.checkout.client-id", () -> "test-client");
         registry.add("bilt.checkout.client-secret", () -> "test-secret");
-        registry.add("bilt.checkout.lookup-url", () -> "https://pos.example.com/t/TEST");
+        registry.add("bilt.checkout.page-url", () -> url + "/checkout/");
         registry.add("bilt.checkout.webhook-public-key", () -> whpk);
         registry.add("gemini.api-key", () -> "test-key");
         registry.add("gemini.base-url", () -> url);
@@ -135,9 +134,11 @@ class ApiTest {
         int code = 200;
         if (path.equals("/token")) {
             body = "{\"access_token\":\"t\",\"expires_in\":900}";
-        } else if (path.equals("/partner/cart/v1/checkout-sessions")) {
-            code = 201;
-            body = "{\"sessionId\":\"cs_1\",\"token\":\"cst_abc\",\"expiresAt\":\"2030-01-01T00:00:00Z\"}";
+        } else if (path.equals("/partner/checkout/v1/checkout-sessions")) {
+            body = "{\"data\":{\"sessionId\":\"cs_1\",\"status\":\"OPEN\",\"launchCode\":\"lc_abc\","
+                    + "\"expiresAt\":\"2030-01-01T00:00:00Z\"}}";
+        } else if (path.equals("/partner/checkout/v1/checkout-sessions/cs_1")) {
+            body = "{\"data\":{\"sessionId\":\"cs_1\",\"status\":\"OPEN\"}}";
         } else if (path.startsWith("/v1beta/models/")) {
             body = """
                     {"candidates":[{"content":{"role":"model","parts":[{"text":"Try the jazz night."}]},
@@ -193,19 +194,18 @@ class ApiTest {
      */
     @Test
     void checkoutThenWebhook() throws Exception {
-        mvc.perform(post("/checkout/sessions").header("X-Concierge", "1"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").value("cst_abc"));
-        synchronized (SEEN) {
-            String sent = SEEN.stream().filter(s -> s.startsWith("/partner/")).findFirst().orElseThrow();
-            assertEquals(false, sent.contains(" null "), "Idempotency-Key must be sent");
-            assertNotNull(sent);
-        }
-        mvc.perform(post("/checkout/sessions/cs_1/items").header("X-Concierge", "1")
+        mvc.perform(post("/checkout/sessions").header("X-Concierge", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"items\":[{\"partner\":\"BILT\",\"description\":\"Dinner\",\"amountCents\":4000},"
                                 + "{\"partner\":\"LAVA\",\"description\":\"Ticket\",\"amountCents\":2500}]}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkoutUrl").value(org.hamcrest.Matchers.endsWith("/checkout/cs_1#launchCode=lc_abc")));
+        synchronized (SEEN) {
+            String sent = SEEN.stream().filter(s -> s.startsWith("/partner/")).findFirst().orElseThrow();
+            assertEquals(false, sent.contains(" null "), "Idempotency-Key must be sent");
+            assertEquals(true, sent.contains("\"integratorCustomerId\"") && sent.contains("\"title\":\"Dinner\""));
+        }
+        mvc.perform(get("/checkout/sessions/cs_1/rewards"))
                 .andExpect(jsonPath("$.shares.LAVA.payableCents").value(2500));
         mvc.perform(get("/rewards")).andExpect(jsonPath("$.LAVA.paidCents").value(0));
         mvc.perform(post("/checkout/sessions/cs_1/simulate-payment").header("X-Concierge", "1"))

@@ -36,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  * [DEV SUMMARY]:
  *   Receives Bilt Standard Webhooks signed with Ed25519 ("v1a"). Verifies raw bytes before
  *   parsing, rejects timestamps over 5 minutes off, and deduplicates on webhook-id.
- *   Order events carry member PII and are acknowledged without being stored.
+ *   Other event types are acknowledged without being stored.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   Bilt's trusted confirmation that a payment happened; forgeries are rejected.
@@ -140,10 +140,11 @@ public class WebhookController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Applies checkout.session.* events; ignores test deliveries and other types.
+     *   Applies checkout.session.* events; a FULL refund means REVERSED. Ignores partial refunds,
+     *   test deliveries and other types.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Records completed, cancelled, expired or refunded payments.
+     *   Records completed, cancelled, expired, failed or refunded payments.
      * ============================================================================
      */
     private void process(byte[] body) {
@@ -157,7 +158,9 @@ public class WebhookController {
                 case "checkout.session.completed" -> "COMPLETED";
                 case "checkout.session.cancelled" -> "CANCELLED";
                 case "checkout.session.expired" -> "EXPIRED";
-                case "checkout.session.reversed" -> "REVERSED";
+                case "checkout.session.failed" -> "FAILED";
+                case "checkout.session.refunded" ->
+                        "FULL".equals(data.path("refund").path("scope").asString("")) ? "REVERSED" : null;
                 default -> null;
             };
             if (status != null) {

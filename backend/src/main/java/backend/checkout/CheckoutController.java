@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   trigger them.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   The app's "pay", "cancel" and "did it work?" buttons.
+ *   The app's "pay" and "did it work?" buttons.
  * ============================================================================
  */
 @RestController
@@ -48,36 +48,34 @@ public class CheckoutController {
 
     /**
      * ============================================================================
+     * @function: ItemsRequest
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Body: items, plus optional points to redeem per partner.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   What is being bought and which points to use.
+     * ============================================================================
+     */
+    record ItemsRequest(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
+    }
+
+    /**
+     * ============================================================================
      * @function: create
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   POST /checkout/sessions. Returns {sessionId, token, expiresAt}.
+     *   POST /checkout/sessions. Returns {sessionId, checkoutUrl, expiresAt}.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Starts paying.
      * ============================================================================
      */
     @PostMapping("/checkout/sessions")
-    Checkout.Session create(@RequestHeader("X-Concierge") String marker) {
-        return checkout.createSession();
-    }
-
-    /**
-     * ============================================================================
-     * @function: cancel
-     * @module: checkout
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   POST /checkout/sessions/{id}/cancel.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Cancels a payment.
-     * ============================================================================
-     */
-    @PostMapping("/checkout/sessions/{sessionId}/cancel")
-    Checkout.Status cancel(@PathVariable String sessionId, @RequestHeader("X-Concierge") String marker) {
-        return checkout.cancel(sessionId);
+    Checkout.Session create(@RequestHeader("X-Concierge") String marker, @RequestBody ItemsRequest request) {
+        return checkout.createSession(request.items(), request.redeemPoints());
     }
 
     /**
@@ -86,7 +84,7 @@ public class CheckoutController {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   GET /checkout/sessions/{id}. Local state only.
+     *   GET /checkout/sessions/{id}. Reconciles with Bilt while the session is OPEN.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Shows the payment result.
@@ -94,40 +92,7 @@ public class CheckoutController {
      */
     @GetMapping("/checkout/sessions/{sessionId}")
     Checkout.Status status(@PathVariable String sessionId) {
-        return checkout.status(sessionId);
-    }
-
-    /**
-     * ============================================================================
-     * @function: ItemsRequest
-     * @module: checkout
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Body: items, plus optional points to redeem per partner.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   What was bought and which points to use.
-     * ============================================================================
-     */
-    record ItemsRequest(List<Rewards.Item> items, Map<Rewards.Partner, Long> redeemPoints) {
-    }
-
-    /**
-     * ============================================================================
-     * @function: addItems
-     * @module: checkout
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   POST /checkout/sessions/{id}/items. Returns the split purchase.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Splits the bill between Bilt and LAVA.
-     * ============================================================================
-     */
-    @PostMapping("/checkout/sessions/{sessionId}/items")
-    Rewards.Purchase addItems(@PathVariable String sessionId, @RequestHeader("X-Concierge") String marker,
-                              @RequestBody ItemsRequest request) {
-        return checkout.addItems(sessionId, request.items(), request.redeemPoints());
+        return checkout.refresh(sessionId);
     }
 
     /**
