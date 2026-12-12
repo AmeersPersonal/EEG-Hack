@@ -1,0 +1,118 @@
+# Mock data: Bilt × LAVA prototype
+
+> **SIMULATED / MOCK DATA.** Every person, email (`@example.com`), ID, pass, offer and dining partner here is fictional, made up for a hackathon prototype. None of it is real Bilt or LAVA data, and there are no real credentials anywhere in this repo. Team and arena names are only there to make the demo feel realistic.
+
+| File | Store | What it holds |
+|---|---|---|
+| [`bilt_identity.sql`](bilt_identity.sql) | SQL seed (tracked) | Bilt members, LAVA fan identities, consent links, dining partners |
+| [`lava_fans.json`](lava_fans.json) | NoSQL seed (tracked) | One document per LAVA fan: profile, check-ins, upcoming games, offers |
+| `bilt_identity.db` | generated, gitignored | Working SQLite DB, built from the `.sql` file the first time the server starts |
+| `lava_fans.local.json` | generated, gitignored | Working copy of the fan documents, copied from `lava_fans.json` the first time the server starts |
+
+The server never writes to the two tracked seed files. `link_accounts` writes to `bilt_identity.db`, and `record_checkin` writes to `lava_fans.local.json`, so running a demo leaves no changes in git.
+
+## Demo users
+
+| Bilt member | City | Bilt status | Points | LAVA fan | Team | LAVA tier | Linked? |
+|---|---|---|---|---|---|---|---|
+| BLT-1001 Maya Rivera | Miami, FL | Gold | 48,250 | LVA-2001 | Miami Heat | Season Ticket | yes (`full`) |
+| BLT-1002 Derek Okafor | Dallas, TX | Silver | 12,400 | LVA-2002 | Dallas Mavericks | Mini Plan | yes (`profile_and_checkins`) |
+| BLT-1003 Priya Shah | New York, NY | Platinum | 131,900 | LVA-2003 | New York Knicks | Season Ticket | yes (`full`) |
+| BLT-1004 Jordan Kim | Los Angeles, CA | Blue | 2,150 | LVA-2004 | Los Angeles Lakers | Single Game | **no**: used to demo the consent flow |
+
+## What lives where, and why
+
+**SQL: identity and consent.** This data connects two companies' accounts and represents a member's consent, so it has to stay consistent:
+- `email` and `pass_id` are `UNIQUE`. `identity_links` makes both `bilt_member_id` and `lava_fan_id` `UNIQUE`, which allows only one link per person on each side.
+- Foreign keys stop a link from pointing at a member or fan that doesn't exist (`PRAGMA foreign_keys = ON`, set on every connection).
+- `CHECK` constraints guard `bilt_status`, the 2-letter uppercase `state`, `points_balance >= 0`, `consent_scope`, and dining partner multipliers.
+- Linking is a single transactional insert. `consented_at` is stored as ISO 8601 UTC.
+- `dining_partners` is small reference data that gets joined against (venue → partner).
+
+**NoSQL: fan activity.** LAVA data is per fan, nested, mostly appended to, and varies in shape:
+- Each fan is read and written as one unit (profile + check-ins + games + offers), so there are no joins.
+- `checkins` grows on every game day.
+- Shapes differ on purpose. Miami has `family_members`. Dallas has `merch_history`. The Knicks fan has `parking` and `fan_profile.accessibility`. The single-game Lakers fan has `last_seat` instead of `seat_section` and no check-ins yet. In SQL each of these would need nullable columns or extra tables.
+
+The two sides share one key, `lava_fan_id` (for example `LVA-2001`). It is the primary key in `lava_fans` (SQL) and both the top-level key and `_id` of each JSON document. Top-level keys starting with `_` in the JSON file (such as `_comment`) are metadata, not fans.
+
+## Reset the data
+
+Stop the server, delete the two generated files, and start it again. Both are rebuilt from the seeds, which puts LA back to not linked and removes the demo check-ins.
+
+```bash
+rm -f mock-data/bilt_identity.db mock-data/lava_fans.local.json
+```
+
+PowerShell: `Remove-Item mock-data\bilt_identity.db, mock-data\lava_fans.local.json -ErrorAction SilentlyContinue`
+
+To change the starting data for everyone, edit the seed files (`bilt_identity.sql`, `lava_fans.json`) and then reset. You can also rebuild only the DB without starting the server, since the script drops its tables first: `sqlite3 mock-data/bilt_identity.db < mock-data/bilt_identity.sql`.
+
+> The Java loader strips `--` comments and splits statements on `;`. Don't put a semicolon inside a string literal in the `.sql` file.
+
+The automated tests (`lava-mock`, `./mvnw test`) work on temporary copies, so they never change these files.
+
+## Switching the JSON side to MongoDB
+
+`mongoimport --jsonArray` expects an array, so first flatten the keyed object and drop the `_comment` metadata key. Each document already has `_id` set to its `lava_fan_id`.
+
+```bash
+jq '[to_entries[] | select(.key | startswith("_") | not) | .value]' mock-data/lava_fans.json > lava_fans_array.json
+mongoimport --uri "mongodb://localhost:27017" --db lava --collection fans --jsonArray --drop --file lava_fans_array.json
+```
+
+PowerShell 7 alternative to `jq`:
+
+```powershell
+(Get-Content mock-data/lava_fans.json -Raw | ConvertFrom-Json).PSObject.Properties |
+  Where-Object { $_.Name -notlike '_*' } | ForEach-Object { $_.Value } |
+  ConvertTo-Json -Depth 10 -AsArray | Set-Content -Encoding utf8NoBOM lava_fans_array.json
+```
+
+Use a local or throwaway MongoDB, and keep any connection string with a password in `.env` (gitignored), not in the repo. In the Java server, [`FanDocumentStore`](../lava-mock/src/main/java/com/example/lavamock/FanDocumentStore.java) is the only class that touches the JSON file, so it is the one to replace with a MongoDB-backed version.
+
+## Running the mock LAVA MCP server
+
+The project targets **Java 23** (`maven.compiler.release` in [pom.xml](../lava-mock/pom.xml)), so it needs JDK 23 or newer. Your system `JAVA_HOME` or `java` on PATH may point at an older JDK, so set `JAVA_HOME` in the terminal you build from. The examples below use the location IntelliJ downloads JDKs to (`~/.jdks`); change the path if your JDK 23 is installed elsewhere.
+
+```powershell
+$env:JAVA_HOME = "$env:USERPROFILE\.jdks\openjdk-23.0.1"
+cd lava-mock
+.\mvnw.cmd test        # runs every tool for all 4 users and prints the results
+.\mvnw.cmd package     # builds target\lava-mock.jar (tests run too)
+```
+
+```bash
+export JAVA_HOME="$HOME/.jdks/openjdk-23.0.1"
+cd lava-mock && ./mvnw test && ./mvnw package
+```
+
+The first run of `mvnw` downloads Maven 3.9.16 and the dependencies.
+
+Run the server from the repo root (it finds `mock-data/` there or in `../`). It speaks MCP over stdio:
+
+```bash
+"$JAVA_HOME/bin/java" -jar lava-mock/target/lava-mock.jar
+```
+
+Register it with Claude Code, using absolute paths:
+
+```bash
+claude mcp add lava-mock -e LAVA_DATA_DIR=/abs/path/EEG-Hack/mock-data -- "/abs/path/to/jdk/bin/java" -jar /abs/path/EEG-Hack/lava-mock/target/lava-mock.jar
+```
+
+Optional environment overrides: `LAVA_DATA_DIR` (folder holding the seed files), `LAVA_DB_PATH` (working DB), `LAVA_JSON_PATH` (working fan-document file).
+
+**Troubleshooting:** if `mvnw` fails with "cannot find symbol" for classes that clearly exist, the VS Code Java extension probably rebuilt `target/` at the same time. Run `.\mvnw.cmd clean package`.
+
+### Tools (all descriptions start with "SIMULATED")
+
+| Tool | Reads/Writes | Notes |
+|---|---|---|
+| `get_fan_profile(lava_fan_id)` | JSON + SQL | The fan document plus team/league/pass_id |
+| `get_team_offers(team)` | JSON | Case-insensitive team match, with each offer's `min_tier` |
+| `get_linked_fan(bilt_member_id)` | SQL | `linked`, `not_linked` (no consent yet), or `member_not_found` |
+| `link_accounts(bilt_member_id, lava_fan_id, consent_scope)` | SQL write | Scope is `profile_only`, `profile_and_checkins` or `full`. Errors: `already_linked`, `invalid_scope`, `member_not_found`, `fan_not_found` |
+| `record_checkin(lava_fan_id, venue)` | JSON write + SQL | Appends a check-in and returns the offers the fan's tier qualifies for, the nearby dining partner, and `bilt_rewards` (eligible only if the fan is linked with `profile_and_checkins` or `full`) |
+
+Tier order for offers: Single Game < Mini Plan < Season Ticket.

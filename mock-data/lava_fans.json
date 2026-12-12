@@ -1,0 +1,115 @@
+{
+  "_comment": "SIMULATED / MOCK DATA: fictional fans, no real credentials. Hackathon prototype only, not real Bilt or LAVA data. One document per LAVA fan, keyed by lava_fan_id (same IDs as bilt_identity.sql). Keys starting with '_' at this level are metadata, not fans.",
+
+  "LVA-2001": {
+    "_id": "LVA-2001",
+    "simulated": true,
+    "team": "Miami Heat",
+    "fan_profile": {
+      "tier": "Season Ticket",
+      "seat_section": "Lower Bowl 112",
+      "favorite_concessions": ["Cuban sandwich", "Cafecito", "Garlic fries"],
+      "notification_prefs": { "push": true, "email": true, "sms": false, "quiet_hours": "23:00-08:00" }
+    },
+    "family_members": [
+      { "name": "Leo Rivera (mock)", "relationship": "child", "seat_section": "Lower Bowl 112" },
+      { "name": "Ana Rivera (mock)", "relationship": "spouse", "seat_section": "Lower Bowl 112" }
+    ],
+    "checkins": [
+      { "date": "2026-10-24T23:41:10Z", "venue": "Kaseya Center", "gate": "Gate 1", "spend_usd": 42.50 },
+      { "date": "2026-11-09T00:12:44Z", "venue": "Kaseya Center", "gate": "Gate 3", "spend_usd": 67.25 },
+      { "date": "2026-12-03T00:05:02Z", "venue": "Kaseya Center", "gate": "Gate 1", "spend_usd": 31.00 }
+    ],
+    "upcoming_games": [
+      { "game_id": "MOCK-MIA-1219", "date": "2026-12-19T00:30:00Z", "venue": "Kaseya Center", "opponent": "Boston Celtics", "home": true },
+      { "game_id": "MOCK-MIA-0108", "date": "2027-01-09T00:30:00Z", "venue": "Kaseya Center", "opponent": "Orlando Magic", "home": true }
+    ],
+    "offers": [
+      { "offer_id": "MIA-OFF-01", "title": "Free garage parking", "description": "Complimentary parking at the arena garage on game day (simulated).", "min_tier": "Season Ticket" },
+      { "offer_id": "MIA-OFF-02", "title": "20% off concessions", "description": "20% off food and drink at participating stands (simulated).", "min_tier": "Mini Plan" },
+      { "offer_id": "MIA-OFF-03", "title": "Free cafecito", "description": "One free cafecito at any arena coffee cart (simulated).", "min_tier": "Single Game" }
+    ]
+  },
+
+  "LVA-2002": {
+    "_id": "LVA-2002",
+    "simulated": true,
+    "team": "Dallas Mavericks",
+    "fan_profile": {
+      "tier": "Mini Plan",
+      "seat_section": "Plaza 205",
+      "favorite_concessions": ["Brisket nachos", "Frozen margarita"],
+      "notification_prefs": { "push": true, "email": false, "sms": true }
+    },
+    "merch_history": [
+      { "date": "2026-10-30T01:15:00Z", "item": "Alternate jersey (mock)", "spend_usd": 129.99 },
+      { "date": "2026-11-22T02:02:00Z", "item": "Knit beanie (mock)", "spend_usd": 29.99 }
+    ],
+    "checkins": [
+      { "date": "2026-10-30T00:48:19Z", "venue": "American Airlines Center", "gate": "North Gate", "spend_usd": 38.75 },
+      { "date": "2026-11-22T01:01:57Z", "venue": "American Airlines Center", "gate": "East Gate", "spend_usd": 54.10 }
+    ],
+    "upcoming_games": [
+      { "game_id": "MOCK-DAL-0103", "date": "2027-01-04T01:30:00Z", "venue": "American Airlines Center", "opponent": "Houston Rockets", "home": true }
+    ],
+    "offers": [
+      { "offer_id": "DAL-OFF-01", "title": "Courtside shootaround access", "description": "Watch pre-game warmups from the baseline (simulated).", "min_tier": "Season Ticket" },
+      { "offer_id": "DAL-OFF-02", "title": "Free reserved parking", "description": "One free reserved lot pass per game (simulated).", "min_tier": "Mini Plan" },
+      { "offer_id": "DAL-OFF-03", "title": "$5 off team store", "description": "$5 off any team store purchase over $25 (simulated).", "min_tier": "Single Game" }
+    ]
+  },
+
+  "LVA-2003": {
+    "_id": "LVA-2003",
+    "simulated": true,
+    "team": "New York Knicks",
+    "fan_profile": {
+      "tier": "Season Ticket",
+      "seat_section": "Section 104",
+      "favorite_concessions": ["Pastrami on rye", "Soft pretzel", "Black and white cookie"],
+      "notification_prefs": { "push": true, "email": true, "sms": true, "digest": "weekly" },
+      "accessibility": { "wheelchair_seating": false, "assistive_listening": true, "preferred_entrance": "7th Avenue" }
+    },
+    "parking": {
+      "has_pass": false,
+      "preferred_transit": "LIRR to Penn Station",
+      "notes": "Fan prefers transit alerts over parking offers (simulated)."
+    },
+    "checkins": [
+      { "date": "2026-10-22T23:35:00Z", "venue": "Madison Square Garden", "gate": "7th Ave Entrance", "spend_usd": 88.00 },
+      { "date": "2026-11-15T00:20:30Z", "venue": "Madison Square Garden", "gate": "8th Ave Entrance", "spend_usd": 102.40 },
+      { "date": "2026-11-28T00:02:11Z", "venue": "Madison Square Garden", "gate": "7th Ave Entrance", "spend_usd": 59.95 },
+      { "date": "2026-12-08T00:15:45Z", "venue": "Madison Square Garden", "gate": "7th Ave Entrance", "spend_usd": 73.20 }
+    ],
+    "upcoming_games": [
+      { "game_id": "MOCK-NYK-1225", "date": "2026-12-25T17:00:00Z", "venue": "Madison Square Garden", "opponent": "Philadelphia 76ers", "home": true },
+      { "game_id": "MOCK-NYK-0112", "date": "2027-01-13T00:30:00Z", "venue": "Madison Square Garden", "opponent": "Brooklyn Nets", "home": true }
+    ],
+    "offers": [
+      { "offer_id": "NYK-OFF-01", "title": "Members lounge access", "description": "Entry to the members-only lounge before tip-off (simulated).", "min_tier": "Season Ticket" },
+      { "offer_id": "NYK-OFF-02", "title": "15% off concessions", "description": "15% off food and drink at participating stands (simulated).", "min_tier": "Mini Plan" },
+      { "offer_id": "NYK-OFF-03", "title": "Free transit-day snack", "description": "Show a same-day transit ticket for a free pretzel (simulated).", "min_tier": "Single Game" }
+    ]
+  },
+
+  "LVA-2004": {
+    "_id": "LVA-2004",
+    "simulated": true,
+    "team": "Los Angeles Lakers",
+    "fan_profile": {
+      "tier": "Single Game",
+      "last_seat": "Upper 312, Row 9",
+      "favorite_concessions": ["Street tacos"],
+      "notification_prefs": { "push": false, "email": true }
+    },
+    "checkins": [],
+    "upcoming_games": [
+      { "game_id": "MOCK-LAL-1222", "date": "2026-12-23T03:30:00Z", "venue": "Crypto.com Arena", "opponent": "Golden State Warriors", "home": true, "ticket_status": "purchased" }
+    ],
+    "offers": [
+      { "offer_id": "LAL-OFF-01", "title": "Free premium parking", "description": "Complimentary premium lot parking on game day (simulated).", "min_tier": "Season Ticket" },
+      { "offer_id": "LAL-OFF-02", "title": "10% off concessions", "description": "10% off food and drink at participating stands (simulated).", "min_tier": "Mini Plan" },
+      { "offer_id": "LAL-OFF-03", "title": "First-visit welcome drink", "description": "One free fountain drink on your first check-in (simulated).", "min_tier": "Single Game" }
+    ]
+  }
+}

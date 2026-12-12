@@ -41,5 +41,14 @@ out/
 .DS_Store
 Thumbs.db
 
-# Local secrets
+# Mock data: generated SQLite DBs and temp writes (rebuilt from mock-data/*.sql)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.json.tmp
+*.local.json
+
+# Secrets / local env (never commit real credentials)
 .env
+.env.*
