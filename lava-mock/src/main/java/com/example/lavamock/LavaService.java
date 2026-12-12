@@ -6,6 +6,10 @@ package com.example.lavamock;
 
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import com.example.lavamock.sports.SportsCatalog;
+import com.example.lavamock.sports.SportsPaths;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,12 +43,18 @@ public class LavaService {
     private static final int MAX_VENUE_LENGTH = 200;
     private static final String NOTICE = "SIMULATED data for a hackathon prototype. Not real Bilt or LAVA data.";
 
+    private final SportsCatalog sports;
     private final IdentityStore identity;
     private final FanDocumentStore fans;
     private final TeamPointsService teamPoints;
     private final PartnerEarningsService partnerEarnings;
 
     public LavaService(IdentityStore identity, FanDocumentStore fans, JsonMapper mapper) {
+        this(identity, fans, mapper, new SportsCatalog(SportsPaths.database(System.getenv("SPORTS_DB_PATH"))));
+    }
+
+    LavaService(IdentityStore identity, FanDocumentStore fans, JsonMapper mapper, SportsCatalog sports) {
+        this.sports = sports;
         this.identity = identity;
         this.fans = fans;
         this.teamPoints = new TeamPointsService(identity, fans, mapper);
@@ -90,6 +100,18 @@ public class LavaService {
             out.put("league", row.get("league"));
             out.put("pass_id", row.get("pass_id"));
         });
+        // Public schedules are team context. Never write them to a fan's personal tickets.
+        if (out.get("team") instanceof String team && out.get("league") instanceof String league) {
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            try {
+                var schedule = sports.games(today.minusDays(1), today.plusDays(30), league, team);
+                out.put("public_schedule", schedule);
+                out.put("data_notice", "SIMULATED fan, passes, points and document. public_schedule contains "
+                        + "imported public games. No attendance, ownership or seat availability is implied.");
+            } catch (SportsCatalog.Unavailable offline) {
+                // The original simulation still works before the first import.
+            }
+        }
         out.put("document", doc.get());
         return out;
     }

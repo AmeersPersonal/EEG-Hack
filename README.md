@@ -1,5 +1,7 @@
 # EEG-Hack: Bilt Concierge Backend
 
+[Sports data retrieval and game-day API](lava-mock/SPORTS.md) covers the optional schedule, ticket, venue and dining imports.
+
 A Spring Boot backend for a Bilt Neighborhood-style concierge: chat (Google Gemini), Bilt member sign-in, Bilt Checkout (staging), a Bilt/LAVA rewards ledger and product suggestions.
 
 ## Requirements
