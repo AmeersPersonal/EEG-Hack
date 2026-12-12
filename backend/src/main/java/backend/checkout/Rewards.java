@@ -141,18 +141,19 @@ public class Rewards {
 
     /**
      * ============================================================================
-     * @function: quote
+     * @function: record
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Splits items by partner and checks amounts and points without changing any balance. 400 for
-     *   bad input, 409 for too few points.
+     *   Splits items by partner and holds the redeemed points. Nothing is paid or earned until
+     *   settle(COMPLETED). 400 for bad input, 409 for a second purchase on a session or too
+     *   few points. All checks run before any balance changes.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Works out the split before a payment is started.
+     *   Writes up the bill before payment and sets aside the points you chose to use.
      * ============================================================================
      */
-    synchronized Map<Partner, Share> quote(List<Item> items, Map<Partner, Long> redeemPoints) {
+    synchronized Purchase record(String sessionId, List<Item> items, Map<Partner, Long> redeemPoints) {
         if (items == null || items.isEmpty() || items.size() > MAX_ITEMS) {
             throw bad("Send between 1 and " + MAX_ITEMS + " items.");
         }
@@ -163,6 +164,9 @@ public class Rewards {
                 throw bad("Each item needs a partner and an amountCents from 1 to " + MAX_ITEM_CENTS + ".");
             }
             subtotals.merge(item.partner(), item.amountCents(), Long::sum);
+        }
+        if (purchases.containsKey(sessionId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This session already has its items.");
         }
 
         Map<Partner, Share> shares = new EnumMap<>(Partner.class);
@@ -180,29 +184,7 @@ public class Rewards {
             shares.put(partner, new Share(subtotal, redeem, payable, payable * pointsPerDollar.get(partner) / 100));
         }
 
-        return Map.copyOf(shares);
-    }
-
-    /**
-     * ============================================================================
-     * @function: record
-     * @module: checkout
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Records a session's split and holds the redeemed points. Nothing is paid or earned until
-     *   settle(COMPLETED). Errors as quote, plus 409 for a second purchase on a session. All
-     *   checks run before any balance changes.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Writes up the bill before payment and sets aside the points you chose to use.
-     * ============================================================================
-     */
-    synchronized Purchase record(String sessionId, List<Item> items, Map<Partner, Long> redeemPoints) {
-        Map<Partner, Share> shares = quote(items, redeemPoints);
-        if (purchases.containsKey(sessionId)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This session already has its items.");
-        }
-        Purchase purchase = new Purchase(sessionId, "OPEN", shares);
+        Purchase purchase = new Purchase(sessionId, "OPEN", Map.copyOf(shares));
         post(purchase, 1);
         purchases.put(sessionId, purchase);
         if (purchases.size() > MAX_PURCHASES) {

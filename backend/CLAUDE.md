@@ -25,7 +25,7 @@ CLAUDE.md — Bilt Concierge Backend (Travel × LAVA × Neighborhood)
 backend/
 ├── CLAUDE.md                  # Global backend rules, conventions, & update protocol (this file)
 ├── .env.example               # Template for required env vars (never commit real secrets)
-├── pom.xml, mvnw, mvnw.cmd    # Spring Boot build (Maven wrapper, Java 23)
+├── pom.xml, mvnw, mvnw.cmd    # Spring Boot build (Maven wrapper, Java 17)
 ├── src/main/resources/application.properties
 ├── src/test/java/backend/
 └── src/main/java/backend/
@@ -40,8 +40,6 @@ backend/
     │   └── .spec.md           # Spec: AI gateway, chat, retrieval, itinerary & cart compiler
     ├── adapters/
     │   └── .spec.md           # Spec: Travel & LAVA stadium/venue/perks modular data adapters
-    ├── demo/
-    │   └── .spec.md           # Spec: SIMULATED mock-data endpoints and chat tools
     ├── checkout/
     │   └── .spec.md           # Spec: Bilt Checkout partner gateway, cst_ handoff tokens, Ed25519 webhooks
     └── gaps/
