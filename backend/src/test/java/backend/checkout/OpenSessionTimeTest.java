@@ -126,7 +126,7 @@ class OpenSessionTimeTest {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Passes a correctly signed checkout.session webhook with the given event time to the
-     *   controller.
+     *   controller. The body always carries a full refund scope, which only refunded events read.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Pretends to be Bilt reporting on a payment.
@@ -135,7 +135,8 @@ class OpenSessionTimeTest {
     private void deliver(String messageId, String type, String sessionId, Instant at)
             throws GeneralSecurityException {
         byte[] body = ("{\"type\":\"checkout.session." + type + "\",\"timestamp\":\"" + at
-                + "\",\"data\":{\"sessionId\":\"" + sessionId + "\"}}").getBytes(StandardCharsets.UTF_8);
+                + "\",\"data\":{\"sessionId\":\"" + sessionId + "\",\"refund\":{\"scope\":\"FULL\"}}}")
+                .getBytes(StandardCharsets.UTF_8);
         String timestamp = String.valueOf(Instant.now().getEpochSecond());
         Signature signer = Signature.getInstance("Ed25519");
         signer.initSign(keys.getPrivate());
@@ -213,6 +214,32 @@ class OpenSessionTimeTest {
 
         assertEquals("COMPLETED", checkout.refresh("cs_1").status());
         assertEquals(4000, rewards.accounts().get(Rewards.Partner.BILT).paidCents());
+    }
+
+    /**
+     * ============================================================================
+     * @function: refundStampedBeforeOurClockStillReversesACompletedSession
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   A status read completes the session (stamped with our clock); a signed full refund stamped a
+     *   minute earlier still reverses it and clears the ledger.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   A refund is not lost when Bilt's clock is behind ours.
+     * ============================================================================
+     */
+    @Test
+    void refundStampedBeforeOurClockStillReversesACompletedSession() throws GeneralSecurityException {
+        create();
+        remoteStatus = "CAPTURED";
+        checkout.refresh("cs_1");
+        Instant earlier = Instant.now().minusSeconds(60);
+
+        deliver("msg_1", "refunded", "cs_1", earlier);
+
+        assertEquals(new Checkout.Status("cs_1", "REVERSED", earlier), checkout.status("cs_1"));
+        assertEquals(0, rewards.accounts().get(Rewards.Partner.BILT).paidCents());
     }
 
     /**
