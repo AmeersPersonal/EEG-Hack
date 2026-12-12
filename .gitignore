@@ -52,3 +52,16 @@ Thumbs.db
 # Secrets / local env (never commit real credentials)
 .env
 .env.*
+<<<<<<< Updated upstream
+=======
+!.env.example
+.claude-*.tgz
+
+# Claude Code MCP config (machine-specific absolute paths)
+.mcp.json
+
+# Frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+>>>>>>> Stashed changes
