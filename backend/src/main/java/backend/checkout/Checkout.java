@@ -231,6 +231,29 @@ public class Checkout {
 
     /**
      * ============================================================================
+     * @function: completeIfOpen
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Marks an OPEN session COMPLETED under the status lock. For simulation only.
+     *   404 unknown session, 409 if not open.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Finishes a demo payment once; a cancelled one stays cancelled.
+     * ============================================================================
+     */
+    Status completeIfOpen(String sessionId) {
+        synchronized (sessions) {
+            if (!status(sessionId).status().equals("OPEN")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This checkout session is no longer open.");
+            }
+            apply(sessionId, "COMPLETED", Instant.now());
+            return status(sessionId);
+        }
+    }
+
+    /**
+     * ============================================================================
      * @function: addItems
      * @module: checkout
      * ----------------------------------------------------------------------------

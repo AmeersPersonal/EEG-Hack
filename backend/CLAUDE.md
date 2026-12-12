@@ -25,7 +25,7 @@ CLAUDE.md — Bilt Concierge Backend (Travel × LAVA × Neighborhood)
 backend/
 ├── CLAUDE.md                  # Global backend rules, conventions, & update protocol (this file)
 ├── .env.example               # Template for required env vars (never commit real secrets)
-├── pom.xml, mvnw, mvnw.cmd    # Spring Boot build (Maven wrapper, Java 17)
+├── pom.xml, mvnw, mvnw.cmd    # Spring Boot build (Maven wrapper, Java 23)
 ├── src/main/resources/application.properties
 ├── src/test/java/backend/
 └── src/main/java/backend/
