@@ -1,0 +1,43 @@
+// Contract of POST /turns (backend/turns/TurnManager.java).
+
+export type FieldType = 'choice' | 'multi' | 'text' | 'number' | 'date'
+export type Field = { id: string; label: string; type: FieldType; options?: string[] | null; placeholder?: string | null }
+export type Question = { prompt: string; fields: Field[] }
+export type Offer = {
+  id: string
+  title: string
+  when?: string | null
+  where?: string | null
+  partner: 'BILT' | 'LAVA'
+  priceCents: number | null
+  pointsCost?: number | null
+  pointsCurrency?: string | null
+  perk?: string | null
+  reason: string
+  simulated: boolean
+}
+export type Turn = { conversationId: string; kind: 'question' | 'offer' | 'done'; say: string; question?: Question | null; offer?: Offer | null }
+
+export type TurnInput = {
+  conversationId?: string | null
+  message?: string
+  answers?: Record<string, string>
+  action?: 'add' | 'skip'
+  offerTitle?: string
+}
+
+/** One line of the shared conversation (shown turn by turn on the main page, as bubbles in Chat mode). */
+export type Entry =
+  | { from: 'me'; text: string }
+  | { from: 'concierge'; turn: Turn }
+  | { from: 'error'; text: string }
+
+/** What the member's input looks like as a chat line. */
+export function describe(input: TurnInput): string {
+  if (input.action === 'add') return `Add ${input.offerTitle ?? 'it'}`
+  if (input.action === 'skip') return `Skip ${input.offerTitle ?? 'it'}`
+  if (input.answers && Object.keys(input.answers).length) {
+    return Object.values(input.answers).filter(Boolean).join(' · ')
+  }
+  return input.message ?? ''
+}

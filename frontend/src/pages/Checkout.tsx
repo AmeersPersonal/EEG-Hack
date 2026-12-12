@@ -147,7 +147,7 @@ export default function Checkout() {
       <section className="card empty">
         <h2>Nothing to check out</h2>
         <p className="muted">Your cart is empty.</p>
-        <div className="row center"><Link className="button" to="/events">Browse events</Link></div>
+        <div className="row center"><Link className="button" to="/">Back to the concierge</Link></div>
       </section>
     )
   }

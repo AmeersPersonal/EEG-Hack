@@ -35,11 +35,11 @@ export type Item = { partner: Partner; description: string; amountCents: number 
 export type Share = { subtotalCents: number; pointsRedeemed: number; payableCents: number; pointsEarned: number }
 export type Purchase = { sessionId: string; status: string; shares: Partial<Record<Partner, Share>> }
 
-/** priceCents is a demo price until the catalog carries real prices (see backend gaps). */
-export type CartItem = { id: string; name: string; partner: Partner; priceCents: number }
+/** priceMissing: the data had no price for this offer (logged as a backend gap); it counts as $0 for now. */
+export type CartItem = { id: string; name: string; partner: Partner; priceCents: number; priceMissing?: boolean }
 
 /** backend/checkout/Rewards.Account, keyed by partner */
 export type Accounts = Partial<Record<Partner, { points: number; paidCents: number }>>
 
 /** backend/gaps/GapLog.Gap */
-export type Gap = { code: string; module: string; detail: string; count: number; firstSeen: string; lastSeen: string }
+export type Gap = { id: string; area: string; description: string; count: number; firstSeen: string }

@@ -1,3 +1,4 @@
+import type { Turn, TurnInput } from './turns'
 import type { Accounts, ChatReply, CheckoutSession, CheckoutStatus, Gap, Item, LavaEvent, Partner, Purchase, Shopper, Suggestion } from './types'
 
 // All calls go to /api/*, which Vite proxies to the Spring backend in dev.
@@ -82,6 +83,10 @@ export const rewards = () => request<Accounts>('/rewards')
 
 /** GET /gaps -> what Bilt's APIs were missing (roadmap list for judges) */
 export const gaps = () => request<Gap[]>('/gaps')
+
+/** POST /turns -> the next Turn (a question with answer fields, an offer, or done). Throws BackendError with the reason. */
+export const turn = (input: TurnInput) =>
+  request<Turn>('/turns', { method: 'POST', body: JSON.stringify(input) })
 
 /** POST /chat { conversationId, message } -> ChatReply (ChatManager.chat) */
 export const chat = (conversationId: string | null, message: string) =>

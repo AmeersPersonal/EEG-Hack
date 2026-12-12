@@ -1,42 +1,87 @@
 import { useEffect, useRef, useState } from 'react'
-import { useStore } from '../store'
+import { Link } from '../router'
+import { dollars, useStore } from '../store'
+import type { Turn } from '../turns'
 
-const PROMPTS = ['What games are coming up in New York?', 'Dinner near Madison Square Garden', 'Which perks do I get at Kaseya Center?']
+// Chat mode: the same conversation as the main page, shown as a normal chat.
+// The latest question's options and the latest offer's buttons work here too.
 
 export default function Concierge() {
-  const { messages, sending, send, signedIn } = useStore()
+  const { entries, busy, send, addOffer, skipOffer, restart, retry } = useStore()
   const [draft, setDraft] = useState('')
   const end = useRef<HTMLDivElement>(null)
+  const lastTurnIndex = entries.map((e) => e.from).lastIndexOf('concierge')
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, sending])
+  }, [entries.length, busy])
 
-  const submit = (text: string) => {
+  const submit = () => {
+    const text = draft.trim()
+    if (!text) return
     setDraft('')
-    send(text.trim())
+    send({ message: text })
   }
 
   return (
     <section className="card chat">
       <div className="head">
-        <h2>Concierge</h2>
-        <span className="muted small">{signedIn ? 'Using your Bilt account' : 'Not signed in to Bilt: answers use sample data only'}</span>
+        <h2>Chat mode</h2>
+        <div className="row-inline">
+          <Link to="/" className="link">Back to the concierge</Link>
+          {entries.length > 0 && <button className="link" onClick={restart} disabled={busy}>Start over</button>}
+        </div>
       </div>
       <div className="log" aria-live="polite">
-        {messages.map((m, i) => <p key={i} className={`msg ${m.from}`}>{m.text}</p>)}
-        {sending && <p className="msg concierge muted">Thinking…</p>}
+        {entries.length === 0 && <p className="msg concierge">What are we planning?</p>}
+        {entries.map((e, i) => {
+          if (e.from === 'me') return <p key={i} className="msg me">{e.text}</p>
+          if (e.from === 'error') return (
+            <div key={i} className="msg error">{e.text} {i === entries.length - 1 && <button className="link" onClick={retry}>Try again</button>}</div>
+          )
+          return <Bubble key={i} turn={e.turn} live={i === lastTurnIndex && !busy}
+            onAnswer={(label, value) => send({ answers: { [label]: value } })}
+            onAdd={() => e.turn.offer && addOffer(e.turn.offer)} onSkip={() => e.turn.offer && skipOffer(e.turn.offer)} />
+        })}
+        {busy && <p className="msg concierge muted">Thinking…</p>}
         <div ref={end} />
       </div>
-      {messages.length <= 1 && (
-        <div className="chips">
-          {PROMPTS.map((p) => <button key={p} className="chip" onClick={() => submit(p)}>{p}</button>)}
-        </div>
-      )}
-      <form className="row" onSubmit={(e) => { e.preventDefault(); submit(draft) }}>
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Taking my brother to the Knicks game Saturday…" aria-label="Message the concierge" />
-        <button disabled={!draft.trim() || sending}>Send</button>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type anything…" aria-label="Message the concierge" />
+        <button disabled={!draft.trim() || busy}>Send</button>
       </form>
     </section>
+  )
+}
+
+function Bubble({ turn, live, onAnswer, onAdd, onSkip }: { turn: Turn; live: boolean; onAnswer: (label: string, value: string) => void; onAdd: () => void; onSkip: () => void }) {
+  const q = turn.question
+  const o = turn.offer
+  return (
+    <div className="msg concierge">
+      {turn.say && <p>{turn.say}</p>}
+      {turn.kind === 'question' && q && (
+        <>
+          {q.prompt && q.prompt !== turn.say && <p><strong>{q.prompt}</strong></p>}
+          {live && q.fields.flatMap((f) => (f.options ?? []).map((opt) => (
+            <button key={f.id + opt} className="chip" onClick={() => onAnswer(f.label || f.id, opt)}>{opt}</button>
+          )))}
+        </>
+      )}
+      {turn.kind === 'offer' && o && (
+        <div className="mini-offer">
+          <strong>{o.title}</strong>
+          <span className="muted">{[o.when, o.where].filter(Boolean).join(' · ')}</span>
+          <span>{o.reason}</span>
+          <span>{o.priceCents != null ? dollars(o.priceCents) : 'No price in the data yet'}{o.simulated ? ' · simulated' : ''}</span>
+          {live && (
+            <span className="row-inline">
+              <button onClick={onAdd}>Add to cart</button>
+              <button className="ghost" onClick={onSkip}>Skip</button>
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

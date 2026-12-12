@@ -10,8 +10,8 @@ export default function Cart() {
     return (
       <section className="card empty">
         <h2>Your cart is empty</h2>
-        <p className="muted">Add a game from Events or something from Picked for you.</p>
-        <div className="row center"><Link className="button" to="/events">Browse events</Link><Link className="button ghost" to="/for-you">See picks</Link></div>
+        <p className="muted">Ask the concierge and it will bring you offers.</p>
+        <div className="row center"><Link className="button" to="/">Back to the concierge</Link><Link className="button ghost" to="/chat">Chat mode</Link></div>
       </section>
     )
   }
@@ -28,7 +28,7 @@ export default function Cart() {
                 <span className="muted"><span className={`partner ${c.partner.toLowerCase()}`}>{c.partner}</span></span>
               </div>
               <div className="buy">
-                <span className="price">{dollars(c.priceCents)}</span>
+                <span className="price">{c.priceMissing ? <span className="muted">No price yet</span> : dollars(c.priceCents)}</span>
                 <button className="ghost" onClick={() => remove(c.id)} aria-label={`Remove ${c.name}`}>Remove</button>
               </div>
             </li>
