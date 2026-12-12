@@ -34,6 +34,10 @@ public final class LavaMockServer {
     private LavaMockServer() {}
 
     public static void main(String[] args) throws InterruptedException {
+        if (args.length > 0 && args[0].equals("collect")) {
+            System.exit(com.example.lavamock.sports.importer.SportsImport.run(java.util.Arrays.copyOfRange(args, 1, args.length)));
+            return;
+        }
         JsonMapper jackson = JsonMapper.builder().build();
         McpJsonMapper mcpMapper = new JacksonMcpJsonMapper(jackson);
 
@@ -64,7 +68,7 @@ public final class LavaMockServer {
         McpSyncServer server = McpServer.sync(new StdioServerTransportProvider(mcpMapper, in, System.out))
                 .serverInfo("lava-mock", "0.1.0-SIMULATED")
                 .instructions("SIMULATED LAVA fan-loyalty server for a Bilt x LAVA hackathon prototype. "
-                        + "All people, IDs, offers and partners are fictional mock data. Team point currencies "
+                        + "Fan records are fictional. public_schedule is sourced from public sports feeds. Team point currencies "
                         + "are made up. Team points and Bilt Points are separate programs and are never converted.")
                 .jsonMapper(mcpMapper)
                 .capabilities(ServerCapabilities.builder().tools(true).build())
@@ -84,7 +88,7 @@ public final class LavaMockServer {
         return List.of(
                 tool(mcpMapper, jackson, "get_fan_profile",
                         "SIMULATED: Get a mock LAVA fan's profile document (tier, seat, concessions, "
-                                + "notification prefs, check-ins, upcoming games, offers) plus team/league/pass_id.",
+                                + "notification prefs, check-ins, example games, offers) plus team/league/pass_id and optional public_schedule from imported games.",
                         schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2001")),
                         a -> service.getFanProfile(a.get("lava_fan_id"))),
                 tool(mcpMapper, jackson, "get_team_offers",

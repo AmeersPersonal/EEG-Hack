@@ -60,6 +60,7 @@
 					<excludes>
 						<!-- the stdio MCP server is only for lava-mock's own jar -->
 						<exclude>com/example/lavamock/LavaMockServer.java</exclude>
+                        <exclude>com/example/lavamock/sports/importer/**</exclude>
 					</excludes>
 				</configuration>
 			</plugin>

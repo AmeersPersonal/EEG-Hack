@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.time.*;
+import backend.sports.SportsStore;
+import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -17,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @module: adapters
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   Loads LAVA events from classpath lava-sample.json. SAMPLE DATA: no live feed exists.
+ *   Reads upcoming public games or the labeled classpath examples.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   Shows how LAVA events and venues would appear in a member's plans (demo data).
@@ -42,6 +45,7 @@ public class LavaConnector {
     }
 
     private final List<Event> events;
+    private final SportsStore sports;
 
     /**
      * ============================================================================
@@ -55,7 +59,8 @@ public class LavaConnector {
      *   Loads the demo events.
      * ============================================================================
      */
-    public LavaConnector() {
+    public LavaConnector(SportsStore sports) {
+        this.sports = sports;
         try (InputStream in = new ClassPathResource("lava-sample.json").getInputStream()) {
             events = JsonMapper.builder().build().readValue(in, new TypeReference<List<Event>>() {
             });
@@ -70,13 +75,26 @@ public class LavaConnector {
      * @module: adapters
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   All loaded events, immutable.
+     *   Fresh scheduled games with mapped locations, or bundled examples when unavailable.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   What is on.
      * ============================================================================
      */
     public List<Event> events() {
-        return List.copyOf(events);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
+        try {
+            return sports.games(today.minusDays(1), today.plusDays(30), null, null).stream()
+                    .filter(g -> "scheduled".equals(g.get("status")) && Boolean.FALSE.equals(g.get("stale")))
+                    .filter(g -> g.get("startUtc") instanceof String t && Instant.parse(t).isAfter(now))
+                    .filter(g -> g.get("venueId") != null)
+                    .map(g -> new Event((String) g.get("id"), g.get("away") + " at " + g.get("home"),
+                            (String) g.get("venueName"), (String) g.get("city"), (String) g.get("date"),
+                            "assumed_home".equals(g.get("venueBasis")) ? "Home venue unconfirmed" : "", false))
+                    .toList();
+        } catch (ResponseStatusException unavailable) {
+            return List.copyOf(events);
+        }
     }
 }

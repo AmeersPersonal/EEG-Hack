@@ -57,11 +57,36 @@ class AllUsersToolRunTest {
         Files.copy(repoData.resolve(DataPaths.SQL_FILE), tmp.resolve(DataPaths.SQL_FILE));
         Files.copy(repoData.resolve(DataPaths.JSON_FILE), tmp.resolve(DataPaths.JSON_FILE));
 
-        service = LavaService.open(DataPaths.inDirectory(tmp), jackson);
+        var paths = DataPaths.inDirectory(tmp);
+        service = new LavaService(new IdentityStore(paths.database(),paths.sqlScript()),
+                new FanDocumentStore(paths.fanDocuments(),paths.fanSeed(),jackson), jackson,
+                new com.example.lavamock.sports.SportsCatalog(tmp.resolve("sports.db")));
         tools = new LinkedHashMap<>();
         for (SyncToolSpecification spec : LavaMockServer.toolSpecs(service, new JacksonMcpJsonMapper(jackson), jackson)) {
             tools.put(spec.tool().name(), spec);
         }
+    }
+
+    @Test
+    void importedGamesAreSeparateFromFictionalPasses() throws Exception {
+        Map<String,Object> args = Map.of("lava_fan_id", "LVA-2003");
+        var before = call("get_fan_profile", args);
+        assertFalse(before.containsKey("public_schedule"));
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + tmp.resolve("sports.db"));
+             var stmt = db.createStatement()) {
+            stmt.execute("CREATE TABLE games(id,league,day,venue_id,body,observed)");
+            stmt.execute("CREATE TABLE venues(id,body)");
+            stmt.execute("CREATE TABLE tickets(game_id,body,observed)");
+            stmt.execute("""
+                    INSERT INTO games VALUES ('nba-17','NBA',date('now'),null,
+                    '{"id":"nba-17","home":"New York Knicks","away":"Miami Heat","status":"scheduled"}',unixepoch())
+                    """);
+        }
+        var after = call("get_fan_profile", args);
+        assertEquals(before.get("document"),after.get("document"));
+        assertEquals(1, ((List<?>)after.get("public_schedule")).size());
+        var other = call("get_fan_profile", Map.of("lava_fan_id","LVA-2002"));
+        assertEquals(List.of(),other.get("public_schedule"));
     }
 
     @Test
