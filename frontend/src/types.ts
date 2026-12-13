@@ -64,6 +64,9 @@ export type EarnOption = { program: Partner; currency: string; points_per_dollar
 
 export type UpcomingGame = { game_id: string; date: string; venue: string; opponent: string; home: boolean }
 
+/** A SIMULATED restaurant near a venue (fictional name, not a real business). */
+export type NearbySpot = { id: string; name: string; cuisine: string; best_for: 'pre-game' | 'post-game'; walk_minutes: number; distance_m: number; simulated: boolean }
+
 /** A game from GET /sports/games: imported public schedule, or a SIMULATED demo game (sample/simulated true). */
 export type CatalogGame = {
   id: string
@@ -80,6 +83,8 @@ export type CatalogGame = {
   status?: string
   teamTicketUrl?: string
   ticketPrice?: { price_cents: number; price_source: string; simulated: boolean }
+  /** SIMULATED fictional restaurants a short walk from the venue (3-5). */
+  nearbyDining?: NearbySpot[]
   sample?: boolean
   simulated?: boolean
 }

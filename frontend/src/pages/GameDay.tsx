@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { Link } from '../router'
 import { dollars, useStore } from '../store'
-import type { CatalogGame, EarnOption, GameDayPlan, Partner, UpcomingGame } from '../types'
+import { teamColors } from '../teamColors'
+import type { CatalogGame, EarnOption, GameDayPlan, NearbySpot, Partner, UpcomingGame } from '../types'
 
 // "I'm going to the game": one read-only plan that mixes the SIMULATED LAVA fan context (perks, dining
 // partner, earn options) with REAL Bilt restaurants and open tables. It never books. Dinner goes into
@@ -23,7 +24,7 @@ export default function GameDay() {
   const [games, setGames] = useState<UpcomingGame[]>([])
   const [here, setHere] = useState<string | null>(null)
   const [catalog, setCatalog] = useState<CatalogGame[]>([])
-  const [fan, setFan] = useState<{ team?: string; tier?: string; seat?: string }>({})
+  const [fan, setFan] = useState<{ team?: string; tier?: string; seat?: string; pass?: string }>({})
 
   // Start from the fan's next home game, so the member rarely has to type a venue.
   useEffect(() => {
@@ -32,7 +33,7 @@ export default function GameDay() {
       const home = (p.document?.upcoming_games ?? []).filter((g) => g.home)
       setGames(home)
       const profile = p.document?.fan_profile
-      setFan({ team: p.team, tier: profile?.tier, seat: profile?.seat_section ?? profile?.last_seat })
+      setFan({ team: p.team, tier: profile?.tier, seat: profile?.seat_section ?? profile?.last_seat, pass: p.pass_id })
       setVenue((v) => v || home[0]?.venue || '')
     }, () => undefined)
   }, [fanId])
@@ -111,7 +112,7 @@ export default function GameDay() {
     <div className="stack">
       <section className="card">
         <h2>Plan my game day</h2>
-        <p className="muted small">Perks and dining earn from your team profile (simulated), plus real restaurants and open tables from Bilt. Nothing is booked.</p>
+        <p className="muted small">Perks and dining earn from your team profile<span className="sim-label"> (simulated)</span>, plus real restaurants and open tables from Bilt. Nothing is booked.</p>
         <form className="row" onSubmit={(e) => { e.preventDefault(); void run() }}>
           <label className="field grow"><span className="label">Venue</span>
             <input value={venue} list="venues" onChange={(e) => setVenue(e.target.value)} placeholder="Madison Square Garden" maxLength={200} />
@@ -129,19 +130,30 @@ export default function GameDay() {
 
         {venues.length > 0 && (
           <div className="venue-pick">
-            {venues.filter((v) => v.home).map((v) => (
-              <button key={v.name} type="button" className={`venue-card home ${seasonTickets ? 'season' : ''} ${venue.toLowerCase() === v.name.toLowerCase() ? 'on' : ''}`}
-                onClick={() => pick(v.name)} disabled={busy} aria-pressed={venue.toLowerCase() === v.name.toLowerCase()}>
-                <span className="badge">{seasonTickets ? 'Your season tickets' : `Your team · ${fan.tier ?? 'fan'}`}</span>
-                <strong>{v.name}</strong>
-                <span className="small">{fan.team}{fan.seat ? ` · ${fan.seat}` : ''} · {v.city}, {v.state}</span>
-                {v.next && <span className="small">Next: {v.next.away} @ {v.next.home}, {when(v.next.startUtc ?? v.next.date)}</span>}
-              </button>
-            ))}
-            <p className="label">All venues <span className="tag">simulated demo games</span></p>
+            {venues.filter((v) => v.home).map((v) => {
+              const colors = teamColors(fan.team)
+              const style = seasonTickets && colors ? {
+                background: `linear-gradient(135deg, ${colors.primary} 0%, ${colors.primary} 62%, ${colors.secondary} 62%, ${colors.secondary} 100%)`,
+                color: colors.text, borderColor: colors.primary,
+              } : undefined
+              return (
+                <button key={v.name} type="button" style={style}
+                  className={`venue-card home ${seasonTickets ? 'season' : ''} ${venue.toLowerCase() === v.name.toLowerCase() ? 'on' : ''}`}
+                  onClick={() => pick(v.name)} disabled={busy} aria-pressed={venue.toLowerCase() === v.name.toLowerCase()}>
+                  <span className="badge">{seasonTickets ? 'Season pass' : `Your team · ${fan.tier ?? 'fan'}`}</span>
+                  <strong className="pass-team">{fan.team}</strong>
+                  <span>{v.name} · {v.city}, {v.state}</span>
+                  {seasonTickets && <span className="pass-seat">{fan.seat ?? 'Season ticket'}{fan.pass ? ` · Pass ${fan.pass}` : ''}</span>}
+                  {v.next && <span className="small">Next: {v.next.away} @ {v.next.home}, {when(v.next.startUtc ?? v.next.date)}</span>}
+                  {seasonTickets && <span className="pass-note small sim-label">Simulated pass for the demo</span>}
+                </button>
+              )
+            })}
+            <p className="label">All venues <span className="tag sim-label">simulated demo games</span></p>
             <div className="chips">
               {venues.filter((v) => !v.home).map((v) => (
-                <button key={v.name} type="button" className={`chip ${venue.toLowerCase() === v.name.toLowerCase() ? 'on' : ''}`}
+                <button key={v.name} type="button" className={`chip team-chip ${venue.toLowerCase() === v.name.toLowerCase() ? 'on' : ''}`}
+                  style={{ ['--team' as string]: teamColors(v.next?.home)?.primary ?? 'var(--line)' }}
                   onClick={() => pick(v.name)} disabled={busy} aria-pressed={venue.toLowerCase() === v.name.toLowerCase()}
                   title={`${v.leagues.join(', ')} · next ${v.next ? `${v.next.away} @ ${v.next.home}` : ''}`}>
                   {v.name} · {v.state}
@@ -161,11 +173,11 @@ export default function GameDay() {
               : game ? null : <p className="muted">No upcoming game at this venue.</p>}
             {game && (
               <div className="game-here">
-                <p><strong>{game.away} @ {game.home}</strong> <small className="tag">{game.league}</small>{game.simulated && <small className="tag">simulated</small>}<br />
+                <p><strong>{game.away} @ {game.home}</strong> <small className="tag">{game.league}</small>{game.simulated && <small className="tag sim-label">simulated</small>}<br />
                   <span className="muted">{when(game.startUtc ?? game.date)} · {game.venueName}{game.venueAddress ? `, ${game.venueAddress}` : ''}</span></p>
                 {game.ticketPrice && (
                   <div className="row">
-                    <span className="price">{dollars(game.ticketPrice.price_cents)} <span className="muted small">Simulated price</span></span>
+                    <span className="price">{dollars(game.ticketPrice.price_cents)} <span className="muted small sim-label">Simulated price</span></span>
                     <div className="grow" />
                     {ticketInCart ? <Link className="button" to="/cart">In cart: view</Link>
                       : <button type="button" onClick={addTicket}>Add ticket</button>}
@@ -181,7 +193,7 @@ export default function GameDay() {
                 {plan.lava.qualifying_offers.map((o) => <li key={o.offer_id}><span>{o.title}</span></li>)}
               </ul>
             )}
-            {plan.lava.data_notice && <p className="muted small">{plan.lava.data_notice}</p>}
+            {plan.lava.data_notice && <p className="muted small sim-label">{plan.lava.data_notice}</p>}
           </section>
 
           <section className="card">
@@ -213,11 +225,25 @@ export default function GameDay() {
                 </div>
                 {option && <p className="muted small">Earns about {Math.floor(spend * option.points_per_dollar * (partner.points_multiplier ?? 1)).toLocaleString()} {option.currency} once paid.</p>}
               </>
-            ) : <p className="muted">No LAVA dining partner at this venue. See Bilt restaurants below.</p>}
+            ) : <p className="muted">No LAVA dining partner at this venue.</p>}
+            {game?.nearbyDining?.length ? (
+              <>
+                <h3>Steps from the stadium <small className="tag sim-label">simulated</small></h3>
+                <ul className="list compact">
+                  {game.nearbyDining.map((r) => <NearbyRow key={r.id} spot={r} spendCents={Math.round(spend * 100)} venue={game.venueName ?? venue} />)}
+                </ul>
+                <p className="muted small">Priced at your planned spend.<span className="sim-label"> Fictional spots for the demo; real restaurants and tables come from Bilt below when signed in.</span></p>
+                {!partner && (
+                  <label className="field"><span className="label">Planned spend per meal ($)</span>
+                    <input type="number" min={1} value={spend} onChange={(e) => setSpend(Math.max(1, Number(e.target.value) || 1))} />
+                  </label>
+                )}
+              </>
+            ) : null}
           </section>
 
           <section className="card two-span">
-            <h2>Open tables <small className="tag">Bilt, live</small></h2>
+            <h2>Open tables <small className="tag live-label">Live · Bilt</small></h2>
             <Restaurants data={plan.restaurants} />
             <p className="muted small">{plan.booking.note}</p>
           </section>
@@ -265,6 +291,20 @@ function slotTimes(value: unknown, out: string[] = [], depth = 0): string[] {
   } else if (Array.isArray(value)) value.forEach((v) => slotTimes(v, out, depth + 1))
   else if (typeof value === 'object') Object.values(value as object).forEach((v) => slotTimes(v, out, depth + 1))
   return out
+}
+
+/** One SIMULATED nearby restaurant with an Add button (priced at the member's planned spend). */
+function NearbyRow({ spot, spendCents, venue }: { spot: NearbySpot; spendCents: number; venue: string }) {
+  const { addItem, cart } = useStore()
+  const id = `dining-${spot.id}`
+  const inCart = cart.some((c) => c.id === id)
+  return (
+    <li>
+      <span className="grow"><strong>{spot.name}</strong> <span className="muted small">{spot.cuisine} · {spot.walk_minutes} min walk · {spot.best_for}</span></span>
+      {inCart ? <Link className="button small-btn" to="/cart">In cart</Link>
+        : <button type="button" className="small-btn" onClick={() => addItem({ id, name: `${spot.name} near ${venue}`, partner: 'LAVA', priceCents: spendCents })}>Add {dollars(spendCents)}</button>}
+    </li>
+  )
 }
 
 type VenueOption = { name: string; city: string; state: string; leagues: string[]; next: CatalogGame | null; home: boolean }

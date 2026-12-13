@@ -726,3 +726,18 @@ main:focus, main:focus-visible, [tabindex='-1']:focus, [tabindex='-1']:focus-vis
 .venue-card.season .badge::before { content: '★ '; }
 .venue-card.on { outline: 3px solid var(--ink); outline-offset: 2px; }
 .game-here { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+
+/* Season pass in the home team's colors (set inline); team stripe on venue chips. */
+.venue-card.season { padding: 16px 18px; border-radius: 16px; gap: 3px; }
+.venue-card.season .pass-team { font-size: 1.25rem; }
+.venue-card.season .pass-seat { font-weight: 700; letter-spacing: .02em; }
+.venue-card.season .pass-note { opacity: .8; }
+.chip.team-chip { box-shadow: inset 5px 0 0 var(--team); padding-left: 20px; }
+
+/* Data sources: simulated labels only when the presenter shows them (Settings > Data sources). */
+:root:not([data-sources='shown']) .sim-label { display: none !important; }
+.tag.live-label { box-shadow: inset 0 0 0 1.5px var(--green); color: var(--green); }
+/* The season pass badge is plain text, not the black count pill used in the nav. */
+.venue-card .badge { background: none; color: inherit; min-width: 0; height: auto; padding: 0; border-radius: 0; display: inline; }
+.chip.team-chip { box-shadow: inset 6px 0 0 var(--team); background: color-mix(in srgb, var(--team) 10%, var(--surface)); }
+.chip.team-chip.on { background: var(--team); color: #fff; border-color: var(--team); }
