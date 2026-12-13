@@ -140,7 +140,7 @@ public class TurnManager {
         }
         boolean isNew = conversationId == null || conversationId.isBlank();
         String id = isNew ? UUID.randomUUID().toString() : conversationId;
-        Conversation conversation = isNew ? new Conversation(new ArrayList<>(), mcp.tools()) : conversations.get(id);
+        Conversation conversation = isNew ? new Conversation(new ArrayList<>(), mcp.tools().tools()) : conversations.get(id);
         if (conversation == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown conversation; start a new one.");
         }
