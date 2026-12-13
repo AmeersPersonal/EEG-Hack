@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import com.example.lavamock.sports.LavaPrices;
 import com.example.lavamock.sports.SportsCatalog;
 import com.example.lavamock.sports.SportsPaths;
 import java.time.temporal.ChronoUnit;
@@ -113,6 +114,69 @@ public class LavaService {
             }
         }
         out.put("document", doc.get());
+        out.put("simulated_prices", profilePrices(doc.get()));
+        return out;
+    }
+
+    // ------------------------------------------------------------------ SIMULATED prices
+
+    /**
+     * SIMULATED prices for the fan document's mock games and offers, keyed by game_id and
+     * offer_id. The stored document is never changed. Not Bilt prices; never converted to points.
+     */
+    static Map<String, Object> profilePrices(Map<String, Object> doc) {
+        Map<String, Object> games = new LinkedHashMap<>();
+        List<Object> upcoming = FanDocumentStore.asList(doc.get("upcoming_games"));
+        for (Object g : upcoming == null ? List.of() : upcoming) {
+            Map<String, Object> game = FanDocumentStore.asMap(g);
+            if (game != null && game.get("game_id") != null) {
+                games.put(String.valueOf(game.get("game_id")), mockTicketPrice(game));
+            }
+        }
+        Map<String, Object> offers = new LinkedHashMap<>();
+        List<Object> list = FanDocumentStore.asList(doc.get("offers"));
+        for (Object o : list == null ? List.of() : list) {
+            Map<String, Object> offer = FanDocumentStore.asMap(o);
+            if (offer != null && offer.get("offer_id") != null) {
+                offers.put(String.valueOf(offer.get("offer_id")), perkPrice(offer));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tickets_by_game_id", games);
+        out.put("perks_by_offer_id", offers);
+        out.put("notice", LavaPrices.NOTICE);
+        return out;
+    }
+
+    /** SIMULATED ticket price for a fan document's mock game (the four demo teams are NBA). */
+    static Map<String, Object> mockTicketPrice(Map<String, Object> game) {
+        LocalDate day = null;
+        try {
+            day = Instant.parse(String.valueOf(game.get("date"))).atZone(ZoneOffset.UTC).toLocalDate();
+        } catch (java.time.format.DateTimeParseException noDate) {
+            // Price without the weekday and lead-time factors.
+        }
+        String venue = String.valueOf(game.get("venue")).toLowerCase(java.util.Locale.ROOT);
+        String venueId = venue.contains("garden") ? "us-nyc-msg" : venue.contains("kaseya") ? "us-mia-kaseya"
+                : venue.contains("crypto") ? "us-la-crypto" : venue.contains("american airlines") ? "us-dal-aac" : venue;
+        return LavaPrices.label(LavaPrices.ticketCents(String.valueOf(game.get("game_id")), "NBA", venueId, day,
+                LocalDate.now(ZoneOffset.UTC)), "simulated", null);
+    }
+
+    /** SIMULATED price (list value) of a team perk. */
+    static Map<String, Object> perkPrice(Map<String, Object> offer) {
+        return LavaPrices.label(LavaPrices.itemCents(String.valueOf(offer.get("offer_id")),
+                String.valueOf(offer.get("title"))), "simulated", null);
+    }
+
+    /** Copies of the offers with a SIMULATED "price" added; the originals stay untouched. */
+    private static List<Map<String, Object>> pricedOffers(List<Map<String, Object>> offers) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> offer : offers) {
+            Map<String, Object> copy = new LinkedHashMap<>(offer);
+            copy.put("price", perkPrice(offer));
+            out.add(copy);
+        }
         return out;
     }
 
@@ -138,7 +202,7 @@ public class LavaService {
         }
         Map<String, Object> out = ok();
         out.put("team", matchedTeam != null ? matchedTeam : team);
-        out.put("offers", new ArrayList<>(byId.values()));
+        out.put("offers", pricedOffers(new ArrayList<>(byId.values())));
         if (matchedTeam == null) {
             out.put("note", "No mock offers for this team. Known teams: " + knownTeams());
         }
@@ -299,8 +363,15 @@ public class LavaService {
         out.put("team", doc.get("team"));
         out.put("tier", tierLabel(doc));
         out.put("venue", venueName);
-        out.put("next_home_game", nextHomeGame(doc, venueName, now));
-        out.put("qualifying_offers", qualifyingOffers(doc));
+        Map<String, Object> next = nextHomeGame(doc, venueName, now);
+        if (next != null) {
+            next = new LinkedHashMap<>(next);
+            next.put("ticketPrice", mockTicketPrice(next));
+        }
+        out.put("next_home_game", next);
+        out.put("qualifying_offers", pricedOffers(qualifyingOffers(doc)));
+        out.put("lounge_pass", LavaPrices.label(LavaPrices.itemCents("lounge_pass:" + venueName.toLowerCase(java.util.Locale.ROOT),
+                venueName + " lounge pass"), "simulated", null));
         out.put("dining_partner", partner);
         Map<String, Object> biltRewards = biltRewards(lavaFanId);
         out.put("bilt_rewards", biltRewards);

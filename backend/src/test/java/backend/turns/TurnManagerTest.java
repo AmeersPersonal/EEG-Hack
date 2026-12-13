@@ -43,4 +43,42 @@ class TurnManagerTest {
         assertEquals("question", turn.kind());
         assertEquals("text", turn.question().fields().getFirst().type());
     }
+
+    private static String offer(String partner, String source, long cents) {
+        return "{\"kind\":\"offer\",\"offer\":{\"id\":\"o\",\"title\":\"T\",\"partner\":\"" + partner
+                + "\",\"priceCents\":" + cents + ",\"priceSource\":\"" + source + "\",\"simulated\":false}}";
+    }
+
+    @org.junit.jupiter.api.Test
+    void keepsOnlyBiltPricesSeenInBiltData() {
+        var evidence = new TurnManager.Evidence();
+        evidence.bilt(java.util.List.of("{\"offers\":[{\"price_per_night\":\"$485.46\"}],"
+                + "\"pricing\":[{\"amount\":39,\"pricingType\":\"CC\"},{\"amount\":3900,\"pricingType\":\"PWP\"}]}"));
+        assertEquals(48546L, manager.parse("d", offer("BILT", "bilt", 48546), evidence).offer().priceCents());
+        assertEquals(3900L, evidence.biltPoints.stream().filter(p -> p == 3900).findFirst().orElseThrow());
+        assertEquals(3900L, manager.parse("d", offer("BILT", "bilt", 3900), evidence).offer().priceCents());
+        var invented = manager.parse("d", offer("BILT", "bilt", 45000), evidence).offer();
+        assertNull(invented.priceCents());
+        assertNull(invented.priceSource());
+        assertNull(manager.parse("d", offer("BILT", "simulated", 48546), evidence).offer().priceCents());
+    }
+
+    @org.junit.jupiter.api.Test
+    void memberSpendMustBeWhatTheMemberTyped() {
+        var evidence = new TurnManager.Evidence();
+        evidence.member("Planned spend: $60");
+        var dinner = manager.parse("d", offer("BILT", "member_spend", 6000), evidence).offer();
+        assertEquals(6000L, dinner.priceCents());
+        assertEquals("member_spend", dinner.priceSource());
+        assertNull(manager.parse("d", offer("BILT", "member_spend", 7000), evidence).offer().priceCents());
+    }
+
+    @org.junit.jupiter.api.Test
+    void lavaPricesAreAlwaysSimulated() {
+        var ticket = manager.parse("d", offer("LAVA", "simulated", 9500)).offer();
+        assertEquals("simulated", ticket.priceSource());
+        assertTrue(ticket.simulated());
+        assertEquals("question", manager.parse("d", offer("LAVA", "bilt", 9500)).kind());
+        assertEquals("question", manager.parse("d", offer("BILT", "guess", 9500)).kind());
+    }
 }
