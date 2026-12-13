@@ -40,3 +40,25 @@ out/
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Mock data: generated SQLite DBs and temp writes (rebuilt from mock-data/*.sql)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.json.tmp
+*.local.json
+
+# Secrets / local env (never commit real credentials)
+.env
+.env.*
+!.env.example
+.claude-*.tgz
+
+# Claude Code MCP config (machine-specific absolute paths)
+.mcp.json
+
+# Frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo

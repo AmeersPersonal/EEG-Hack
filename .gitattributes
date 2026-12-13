@@ -1,0 +1,8 @@
+# Keep shell scripts LF so they run on macOS/Linux/Git Bash, and Windows scripts CRLF.
+* text=auto
+mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.jar binary
+*.db binary
