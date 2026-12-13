@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
  * @module: adapters
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
+ *   GET /events -> LavaConnector.events(). Read-only public schedules or labeled samples.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   The list of upcoming LAVA games and perks.
