@@ -158,7 +158,14 @@ public final class LavaMockServer {
                                 + "fan's next home game there.",
                         schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2003",
                                 "venue", "Venue name, e.g. Madison Square Garden")),
-                        a -> service.gameDayContext(a.get("lava_fan_id"), a.get("venue"), Instant.now())));
+                        a -> service.gameDayContext(a.get("lava_fan_id"), a.get("venue"), Instant.now())),
+                tool(mcpMapper, jackson, "find_games",
+                        "SIMULATED: Read-only. Upcoming games in the next 30 days to plan a trip around: demo "
+                                + "games (8 per league: NBA, MLB, NFL, NHL, MLS, in different states) plus any imported schedules, with venue "
+                                + "address, metro city and a SIMULATED ticket price.",
+                        schema(Map.of("league", "NBA, MLB, NFL, NHL, MLS or any",
+                                "where", "2-letter state code, city, team or venue name, or any")),
+                        a -> service.findGames(a.get("league"), a.get("where"))));
     }
 
     private static SyncToolSpecification tool(McpJsonMapper mcpMapper, JsonMapper jackson, String name,

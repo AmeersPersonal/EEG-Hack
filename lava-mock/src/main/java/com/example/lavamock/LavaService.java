@@ -118,6 +118,64 @@ public class LavaService {
         return out;
     }
 
+    // ------------------------------------------------------------------ find_games
+
+    /**
+     * Upcoming scheduled games (today to +30 days) from the sports catalog, for planning a trip.
+     * league: NBA, MLB, NFL, NHL, MLS or "any". where: a 2-letter state code (exact), or text matched
+     * against city, venue and team names, or "any". At most 20 games, soonest first, each with its
+     * venue address and SIMULATED ticketPrice. Read-only.
+     */
+    public Map<String, Object> findGames(String league, String where) {
+        String lg = league == null || league.isBlank() || league.trim().equalsIgnoreCase("any")
+                ? null : league.trim().toUpperCase(java.util.Locale.ROOT);
+        String w = where == null ? "" : where.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean any = w.isEmpty() || w.equals("any");
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        List<Map<String, Object>> games;
+        try {
+            games = sports.games(today, today.plusDays(30), lg, null);
+        } catch (SportsCatalog.Unavailable offline) {
+            return error("sports_unavailable", "No sports catalog yet. Run the sports import (task demo).");
+        }
+        Instant now = Instant.now();
+        List<Map<String, Object>> found = new ArrayList<>();
+        for (Map<String, Object> g : games) {
+            if (!"scheduled".equals(g.get("status"))
+                    || (g.get("startUtc") instanceof String t && Instant.parse(t).isBefore(now))) {
+                continue;
+            }
+            if (!any) {
+                boolean match = w.length() == 2
+                        ? w.equalsIgnoreCase(String.valueOf(g.get("state")))
+                        : java.util.stream.Stream.of("state", "city", "home", "away", "venueName")
+                            .anyMatch(k -> g.get(k) instanceof String v && v.toLowerCase(java.util.Locale.ROOT).contains(w));
+                if (!match) {
+                    continue;
+                }
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (String k : List.of("id", "league", "date", "startLocal", "away", "home", "venueName", "venueAddress",
+                    "city", "state", "teamTicketUrl", "ticketPrice", "sample", "simulated", "source")) {
+                if (g.get(k) != null) {
+                    row.put(k, g.get(k));
+                }
+            }
+            found.add(row);
+            if (found.size() >= 20) {
+                break;
+            }
+        }
+        Map<String, Object> out = ok();
+        out.put("league", lg == null ? "any" : lg);
+        out.put("where", any ? "any" : where.trim());
+        out.put("games", found);
+        out.put("data_notice", "Games with sample/simulated true are SIMULATED demo games; others are imported "
+                + "public schedules. ticketPrice is a SIMULATED LAVA price in USD, never a Bilt price. No seat "
+                + "availability or ticket ownership is implied. 'city' is the nearest metro for flights and hotels.");
+        return out;
+    }
+
     // ------------------------------------------------------------------ SIMULATED prices
 
     /**

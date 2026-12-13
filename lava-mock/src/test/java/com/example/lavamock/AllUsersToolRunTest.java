@@ -68,6 +68,24 @@ class AllUsersToolRunTest {
     }
 
     @Test
+    void findGamesListsDemoGamesByLeagueAndState() {
+        assertEquals(0, com.example.lavamock.sports.importer.SportsImport.run(
+                new String[] {"demo", "--db", tmp.resolve("sports.db").toString()}));
+        var nfl = call("find_games", Map.of("league", "nfl", "where", "any"));
+        assertEquals(8, ((List<?>) nfl.get("games")).size());
+        var texas = call("find_games", Map.of("league", "any", "where", "TX"));
+        @SuppressWarnings("unchecked") var games = (List<Map<String, Object>>) texas.get("games");
+        assertEquals(5, games.size()); // one per league
+        for (var g : games) {
+            assertEquals("TX", g.get("state"));
+            assertEquals(true, g.get("simulated"));
+            assertEquals("simulated", ((Map<?, ?>) g.get("ticketPrice")).get("price_source"));
+        }
+        var colts = call("find_games", Map.of("league", "any", "where", "colts"));
+        assertEquals(1, ((List<?>) colts.get("games")).size());
+    }
+
+    @Test
     void importedGamesAreSeparateFromFictionalPasses() throws Exception {
         Map<String,Object> args = Map.of("lava_fan_id", "LVA-2003");
         var before = call("get_fan_profile", args);
@@ -92,7 +110,7 @@ class AllUsersToolRunTest {
     @Test
     void runsEveryToolForAllFourUsers() {
         assertEquals(List.of("get_fan_profile", "get_team_offers", "get_linked_fan", "link_accounts", "record_checkin",
-                "get_team_points", "get_rewards_catalog", "get_partner_earnings", "get_game_day_context"),
+                "get_team_points", "get_rewards_catalog", "get_partner_earnings", "get_game_day_context", "find_games"),
                 List.copyOf(tools.keySet()));
         tools.values().forEach(t -> assertTrue(t.tool().description().startsWith("SIMULATED"), t.tool().name()));
 

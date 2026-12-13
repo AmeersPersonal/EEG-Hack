@@ -91,6 +91,10 @@ public class DemoData {
                 List.of("lava_fan_id"), a -> s -> s.teamPoints().getTeamPoints(text(a, "lava_fan_id")));
         add("get_rewards_catalog", "Which team rewards a demo fan can afford.",
                 List.of("lava_fan_id"), a -> s -> s.teamPoints().getRewardsCatalog(text(a, "lava_fan_id")));
+        add("find_games", "Upcoming games (next 30 days) to build a trip around: league NBA, MLB, NFL, NHL, MLS "
+                        + "or any; where = 2-letter state, city, team or venue, or any. Each game has the venue "
+                        + "address, the metro city to fly and book a hotel in, and a SIMULATED LAVA ticketPrice.",
+                List.of("league", "where"), a -> s -> s.findGames(text(a, "league"), text(a, "where")));
         add("get_partner_earnings", "Points a demo fan earned by paying at dining partners, each in the one "
                         + "program they picked (Bilt Points or team points). Programs are never converted.",
                 List.of("lava_fan_id"), a -> s -> s.partnerEarnings().list(text(a, "lava_fan_id")));
