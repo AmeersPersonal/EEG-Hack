@@ -3,7 +3,7 @@ import Perch from '../Perch'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from '../router'
 import { dollars, useStore } from '../store'
-import { decisionFor, payable, readable } from '../turns'
+import { decisionFor, payable, PRICE_SOURCE_LABEL, readable } from '../turns'
 import type { Entry, Field, Offer, Question, Turn } from '../turns'
 import { PHONE, useMedia } from '../useMedia'
 
@@ -268,6 +268,9 @@ function PlanRow({ offer, outcome, live }: { offer: Offer; outcome: 'added' | 's
           {payable(offer.priceCents) ? dollars(offer.priceCents) : <span className="muted">No price yet</span>}
           {offer.pointsCost != null && <span className="pts">{offer.pointsCost.toLocaleString()} {offer.pointsCurrency ?? 'points'}</span>}
         </p>
+        {payable(offer.priceCents) && offer.priceSource && PRICE_SOURCE_LABEL[offer.priceSource] && (
+          <p className={`muted small price-source ${offer.priceSource}`}>{PRICE_SOURCE_LABEL[offer.priceSource]}</p>
+        )}
         {live && (
           <div className="actions">
             <button type="button" className="ghost small-btn" onClick={() => void skipOffer(offer)} disabled={busy} aria-label={`Skip ${offer.title}`}>Skip</button>

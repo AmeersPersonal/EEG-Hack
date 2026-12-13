@@ -20,7 +20,7 @@ export type LavaEvent = {
 export type Shopper = { preferences: string[]; bought: string[] }
 
 /** backend/ai/ProductSuggestion.Suggestion */
-export type Suggestion = { id: string; name: string; partner: Partner; reason: string; sample: boolean }
+export type Suggestion = { id: string; name: string; partner: Partner; reason: string; sample: boolean; priceCents?: number | null; priceSource?: 'simulated' | null }
 
 /** backend/checkout/Checkout.Session: checkoutUrl is Bilt's hosted checkout page for this session */
 export type CheckoutSession = { sessionId: string; checkoutUrl: string; expiresAt: string }

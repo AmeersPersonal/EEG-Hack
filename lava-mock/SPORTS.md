@@ -48,6 +48,10 @@ Tasks run in argument order. Set --start and --end to inclusive YYYY-MM-DD dates
 
 Each task or venue commits independently. Failures roll back the affected task, remaining tasks continue and the command exits nonzero. Inspect the runs table for outcomes. Use the same range to refresh games by ID. Deleted games are not automatically purged. No recurring scheduler runs; the backend refreshes once per start. Refresh links daily, guides weekly and scores during games as provider budgets permit.
 
+## Prices (SIMULATED)
+
+Every imported game gets a deterministic SIMULATED ticket price in the `prices` table (`price_source` simulated, or scraped with the directory URL when the page shows a visible "from $X"). Guide imports add simulated concession and lounge-pass prices. All are labeled `simulated: true`, are in USD, and are never Bilt prices. When no scheduled game is in range (off-season or no BALLDONTLIE key), the importer seeds a few SIMULATED demo NBA games at the four arenas so tickets and prices still show. The String mode (keyed, keyless, direct, fell back) is printed at the start of each run and shown in the backend's GET /sports/refresh.
+
 ## Consumers
 
 - LAVA's SportsCatalog reads game lists, venue facts, dining and game details directly from SQLite. Only the import command has the networking dependencies.

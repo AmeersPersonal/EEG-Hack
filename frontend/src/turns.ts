@@ -15,6 +15,14 @@ export type Offer = {
   perk?: string | null
   reason: string
   simulated: boolean
+  /** Where the price came from: real Bilt data, the member's own planned spend, or a SIMULATED LAVA price. */
+  priceSource?: PriceSource | null
+}
+export type PriceSource = 'bilt' | 'member_spend' | 'simulated'
+export const PRICE_SOURCE_LABEL: Record<PriceSource, string> = {
+  bilt: 'Bilt price',
+  member_spend: 'Your planned spend',
+  simulated: 'Simulated price',
 }
 // Match the per-item limits enforced by Rewards on the server.
 export function payable(cents: number | null): cents is number {
