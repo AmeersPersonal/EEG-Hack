@@ -44,7 +44,12 @@ export default function Main() {
                 <p className="bubble typing" role="status" aria-label={`${look.name} is thinking`}><span /><span /><span /></p>
               </div>
             )}
-            {last?.from === 'error' && !busy && <ErrorLine text={last.text} />}
+            {last?.from === 'error' && !busy && (
+              <ErrorLine
+                text={last.text.includes('GEMINI_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : last.text}
+                canRetry={!!last.input || (entries.length === 2 && entries[0].from === 'me')}
+              />
+            )}
             <div ref={end} className="thread-end" />
           </div>
         )}
@@ -101,14 +106,14 @@ function Avatar() {
   return <span className="avatar" aria-hidden="true" title={look.name}><img src="/pigeon-avatar.png" alt="" /></span>
 }
 
-function ErrorLine({ text }: { text: string }) {
+function ErrorLine({ text, canRetry }: { text: string; canRetry: boolean }) {
   const { retry } = useStore()
   return (
     <div className="line from-concierge">
       <Avatar />
       <div className="bubble error-bubble">
         <p>{text}</p>
-        <button className="link" onClick={retry}>Try again</button>
+        {canRetry && <button className="link" onClick={retry}>Try again</button>}
       </div>
     </div>
   )

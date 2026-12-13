@@ -16,7 +16,7 @@ const RANDOM_IDLES: Clip[] = ['bob', 'look_around', 'fix_tie', 'push_glasses', '
 const CAMERA_Z = 12
 
 type Ease = 'in' | 'out' | 'inout'
-type Tween = { from: THREE.Vector3; to: THREE.Vector3; s0: number; s1: number; t: number; dur: number; ease: Ease; arc: number; done: () => void }
+type Tween = { from: THREE.Vector3; to: THREE.Vector3 | 'perch'; s0: number; s1: number; t: number; dur: number; ease: Ease; arc: number; done: () => void }
 
 export class PigeonEngine {
   readonly canvas: HTMLCanvasElement
@@ -30,6 +30,7 @@ export class PigeonEngine {
   private actions = new Map<Clip, THREE.AnimationAction>()
   private current?: THREE.AnimationAction
   private head?: THREE.Object3D
+  private animatedHead = new THREE.Quaternion()
   private prop?: THREE.Object3D
   private parcel: THREE.Group
   private tween?: Tween
@@ -46,6 +47,7 @@ export class PigeonEngine {
   private yaw = { cur: 0, target: 0 }
   private napping = false
   private busy = false
+  private onPerch = true
   private sizePx = 260
   private modelHeight = 1
   private key!: THREE.DirectionalLight
@@ -67,7 +69,7 @@ export class PigeonEngine {
     this.renderer.toneMapping = THREE.AgXToneMapping // same filmic curve as the Blender look-dev renders
     this.renderer.toneMappingExposure = 1.12
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200)
     this.camera.position.set(0, 0, CAMERA_Z)
     this.setupLights()
@@ -222,10 +224,11 @@ export class PigeonEngine {
     this.play('idle')
   }
 
-  start() {
+  start(placePerch: () => void) {
     const tick = (t: number) => {
       this.raf = requestAnimationFrame(tick)
       this.timer.update(t)
+      placePerch()
       this.update(Math.min(this.timer.getDelta(), 0.05))
     }
     this.raf = requestAnimationFrame(tick)
@@ -244,32 +247,37 @@ export class PigeonEngine {
     this.camera.updateProjectionMatrix()
   }
 
-  /** Stand on this screen point (CSS px), sized to `heightPx` tall. Flies there if it's far. */
-  async setPerch(x: number, y: number, heightPx: number) {
+  /** Follow the same perch while it scrolls. Fly only when the page supplies a different perch. */
+  async setPerch(x: number, y: number, heightPx: number, animate: boolean) {
     this.sizePx = heightPx
     const target = this.screenToWorld(x, y, 0)
-    const far = this.model && this.root.position.distanceTo(target) > 1.5
     this.perch.copy(target)
-    if (!this.model || this.busy || !far || this.reduced) {
-      if (!this.busy) {
-        this.root.position.copy(target)
-        this.root.scale.setScalar(this.scaleFor(heightPx, 0))
-      }
+    if (!this.onPerch) return
+    const far = this.root.position.distanceTo(target) > 1.5
+    if (!this.model || this.busy || !animate || !far || this.reduced) {
+      this.standOnPerch()
       return
     }
-    // Fly across to the new spot (the page swapped sides).
     this.busy = true
+    this.onPerch = false
     this.face(target.x - this.root.position.x)
     this.play('fly')
     this.shadow.visible = false
     const mid = this.root.position.clone().lerp(target, 0.5).add(new THREE.Vector3(0, 1.2, 0))
     await this.moveTo(mid, this.root.scale.x, 0.6, 'in')
-    await this.moveTo(target, this.scaleFor(heightPx, 0), 0.6, 'out')
+    await this.moveTo('perch', this.scaleFor(heightPx, 0), 0.6, 'out')
+    this.standOnPerch()
     this.face(0)
     this.shadow.visible = true
     await this.playOnce('land')
     this.play('idle')
     this.busy = false
+  }
+
+  private standOnPerch() {
+    this.onPerch = true
+    this.root.position.copy(this.perch)
+    this.root.scale.setScalar(this.scaleFor(this.sizePx, 0))
   }
 
   /** The add-to-cart routine. Resolves when the pigeon is back on its perch. */
@@ -280,6 +288,7 @@ export class PigeonEngine {
       return
     }
     this.busy = true
+    this.onPerch = false
     this.wake()
     const home = this.perch.clone()
     const homeScale = this.scaleFor(this.sizePx, 0)
@@ -329,8 +338,7 @@ export class PigeonEngine {
     this.shadow.visible = false
     await this.moveTo(new THREE.Vector3(farSpot.x - exitDir * (farView.w + 3), farSpot.y + farView.h, depth), farScale, 0.85, 'in', farView.h * 0.1)
     this.face(0)
-    this.root.position.copy(this.perch) // the page may have swapped sides meanwhile
-    this.root.scale.setScalar(this.scaleFor(this.sizePx, 0))
+    this.standOnPerch()
     this.shadow.visible = true
     await this.playOnce('pop_up')
     this.play('idle')
@@ -367,15 +375,25 @@ export class PigeonEngine {
   private update(dt: number) {
     this.blendWeights(dt)
     this.mixer?.update(dt)
-    this.aimLights()
     this.stepTween(dt)
+    this.aimLights()
     this.turn(dt)
-    this.lookAtPointer(dt)
     this.idleBrain()
     if (this.parcel.visible && this.parcel.parent === this.scene) {
       this.parcel.rotation.y += dt * 0.6
     }
-    this.renderer.render(this.scene, this.camera)
+    // The mixer can skip writing an unchanged keyframe. Keep the cursor offset out
+    // of the animation pose so it cannot accumulate on those frames.
+    const head = this.head
+    if (head) {
+      this.animatedHead.copy(head.quaternion)
+      this.lookAtPointer(dt)
+    }
+    try {
+      this.renderer.render(this.scene, this.camera)
+    } finally {
+      head?.quaternion.copy(this.animatedHead)
+    }
   }
 
   private idleBrain() {
@@ -419,7 +437,7 @@ export class PigeonEngine {
   /** Head follows the cursor, eased; the effect fades in/out instead of switching (no snaps). */
   private lookAtPointer(dt: number) {
     if (!this.head) return
-    const allowed = !!this.pointer && !this.busy && !this.napping && !this.oneShot
+    const allowed = !this.reduced && !!this.pointer && !this.busy && !this.napping && !this.oneShot
     if (allowed) {
       const me = this.worldToScreen(this.root.position.clone().add(new THREE.Vector3(0, this.root.scale.x * this.modelHeight * 0.85, 0)))
       const tx = THREE.MathUtils.clamp((this.pointer!.x - me.x) / 700, -1, 1)
@@ -510,9 +528,9 @@ export class PigeonEngine {
   }
 
   /** Travel along a gentle arc: speeds up leaving ('in'), slows down arriving ('out'). */
-  private moveTo(to: THREE.Vector3, scale: number, seconds: number, ease: Ease = 'inout', arc = 0): Promise<void> {
+  private moveTo(to: THREE.Vector3 | 'perch', scale: number, seconds: number, ease: Ease = 'inout', arc = 0): Promise<void> {
     return new Promise((done) => {
-      this.tween = { from: this.root.position.clone(), to: to.clone(), s0: this.root.scale.x, s1: scale, t: 0, dur: seconds, ease, arc, done }
+      this.tween = { from: this.root.position.clone(), to: to === 'perch' ? to : to.clone(), s0: this.root.scale.x, s1: scale, t: 0, dur: seconds, ease, arc, done }
     })
   }
 
@@ -522,9 +540,11 @@ export class PigeonEngine {
     tw.t = Math.min(1, tw.t + dt / tw.dur)
     const t = tw.t
     const k = tw.ease === 'in' ? t * t * t : tw.ease === 'out' ? 1 - Math.pow(1 - t, 3) : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
-    this.root.position.lerpVectors(tw.from, tw.to, k)
+    const target = tw.to === 'perch' ? this.perch : tw.to
+    const scale = tw.to === 'perch' ? this.scaleFor(this.sizePx, 0) : tw.s1
+    this.root.position.lerpVectors(tw.from, target, k)
     this.root.position.y += Math.sin(Math.PI * k) * tw.arc
-    this.root.scale.setScalar(THREE.MathUtils.lerp(tw.s0, tw.s1, k))
+    this.root.scale.setScalar(THREE.MathUtils.lerp(tw.s0, scale, k))
     if (tw.t >= 1) {
       this.tween = undefined
       tw.done()

@@ -30,7 +30,7 @@ export type TurnInput = {
 export type Entry =
   | { from: 'me'; text: string }
   | { from: 'concierge'; turn: Turn }
-  | { from: 'error'; text: string }
+  | { from: 'error'; text: string; input?: TurnInput }
 
 /** What the member's input looks like as a chat line. */
 export function describe(input: TurnInput): string {

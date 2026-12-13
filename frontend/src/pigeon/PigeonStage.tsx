@@ -35,6 +35,7 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
     const fit = () => engine.resize(window.innerWidth, window.innerHeight)
     fit()
 
+    let previousPerch: HTMLElement | null | undefined
     let lastKey = ''
     const placePerch = () => {
       const perch = document.getElementById('pigeon-perch')
@@ -50,9 +51,12 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
         y = window.innerHeight - 8
       }
       const key = `${Math.round(x)}:${Math.round(y)}:${Math.round(size)}`
-      if (key !== lastKey) {
+      const changedPerch = previousPerch !== perch
+      if (changedPerch || key !== lastKey) {
+        const animate = previousPerch !== undefined && changedPerch
+        previousPerch = perch
         lastKey = key
-        engine.setPerch(x, y, size)
+        void engine.setPerch(x, y, size, animate)
       }
     }
 
@@ -62,7 +66,6 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
       placePerch()
     }
     window.addEventListener('resize', onResize)
-    const perchTimer = setInterval(placePerch, 250)
 
     engine
       .load('/pigeon.glb')
@@ -75,12 +78,15 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
           // test hook: the page's clock is stepped from outside, one frame at a time
           engine.filmMode = true
           ;(window as unknown as { __pigeon: unknown }).__pigeon = {
-            step: (dt: number) => engine.filmStep(dt),
+            step: (dt: number) => {
+              placePerch()
+              return engine.filmStep(dt)
+            },
             play: (name: string, once = true) => engine.filmPlay(name as never, once),
             deliver: () => engine.deliver(),
             debug: () => engine.filmDebug(),
           }
-        } else engine.start()
+        } else engine.start(placePerch)
         pigeonBus.register(
           (onArrive) => {
             let arrived = false
@@ -98,14 +104,13 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
       })
       .catch(() => {
         // model missing or failed: keep the page usable without the pigeon
-        el.removeChild(engine.canvas)
+        if (alive) engine.canvas.remove()
       })
 
     return () => {
       alive = false
       engineRef.current = null
       pigeonBus.unregister()
-      clearInterval(perchTimer)
       window.removeEventListener('resize', onResize)
       engine.dispose()
       engine.canvas.remove()

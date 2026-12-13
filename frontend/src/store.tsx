@@ -72,7 +72,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveLook(l)
   }
   const busyRef = useRef(false)
-  const lastInput = useRef<TurnInput | null>(null)
 
   const refreshAuth = () => {
     api.authStatus().then(setSignedIn)
@@ -111,7 +110,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   async function send(input: TurnInput, again = false) {
     if (busyRef.current) return
     busyRef.current = true
-    lastInput.current = input
     setBusy(true)
     const text = describe(input)
     if (again) setEntries((e) => (e[e.length - 1]?.from === 'error' ? e.slice(0, -1) : e))
@@ -131,7 +129,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       pigeonBus.poke()
     } catch (e) {
       const reason = e instanceof api.BackendError ? e.message : "Can't reach the concierge. Is the backend running?"
-      setEntries((list) => [...list, { from: 'error', text: reason }])
+      const message = reason.includes('GEMINI_API_KEY')
+        ? 'The concierge is temporarily unavailable. Try again in a moment.'
+        : reason
+      setEntries((list) => [...list, { from: 'error', text: message, input }])
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -152,7 +153,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /** Re-send the last input after an error, without repeating the member's line. */
   function retry() {
-    if (lastInput.current) send(lastInput.current, true)
+    const entry = entries.at(-1)
+    if (entry?.from !== 'error') return
+    if (entry.input) {
+      void send(entry.input, true)
+    } else {
+      // Older sessions did not save retry inputs. Only replay a first message,
+      // where we know the text is not an answer or an offer action.
+      const firstMessage = entries[0]
+      if (entries.length === 2 && firstMessage?.from === 'me') {
+        void send({ message: firstMessage.text }, true)
+      }
+    }
   }
 
   function restart() {
