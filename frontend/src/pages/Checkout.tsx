@@ -3,7 +3,7 @@ import * as api from '../api'
 import { Link, navigate } from '../router'
 import { dollars, useStore } from '../store'
 import type { CartItem, CheckoutSession, Partner, Purchase } from '../types'
-import { summarize } from './totals'
+import { isPriced, summarize } from './totals'
 
 // Three steps: review -> pay in Bilt Checkout -> done.
 // mode: 'live' = real Bilt staging session from the backend (pay on Bilt's hosted page);
@@ -96,12 +96,7 @@ export default function Checkout() {
     if (t.blocked) return
     setBusy(true)
     setError(null)
-    const items = [...cart]
-    if (unpriced.length && !demo) {
-      setError('Some items have no price yet. Remove them to continue.')
-      setBusy(false)
-      return
-    }
+    const items = cart.filter(isPriced)
     if (demo) {
       setFlow({ mode: 'demo', items, purchase: null,
         session: { sessionId: 'demo-' + Math.random().toString(36).slice(2, 8), checkoutUrl: '', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() } })
@@ -163,7 +158,7 @@ export default function Checkout() {
   }
 
   // The open session holds the cart as it was; say so if the cart has changed since.
-  const key = (list: CartItem[]) => JSON.stringify(list.map((c) => [c.id, c.priceCents]).sort())
+  const key = (list: CartItem[]) => JSON.stringify(list.filter(isPriced).map((c) => [c.id, c.priceCents]).sort())
   const cartChanged = step === 'pay' && flow !== null && key(flow.items) !== key(cart)
 
   function startOver() {
@@ -172,9 +167,9 @@ export default function Checkout() {
     setError(null)
   }
 
-  const items = flow?.items ?? cart
+  const items = flow?.items ?? cart.filter(isPriced)
   const t = summarize(items)
-  const unpriced = cart.filter((c) => c.priceMissing || c.priceCents <= 0)
+  const unpriced = cart.filter((c) => !isPriced(c))
   const subtotal = (p: Partner) => cart.filter((c) => c.partner === p).reduce((s, c) => s + c.priceCents, 0)
   const redeemError = (p: Partner) => {
     const n = redeem[p] ?? 0
@@ -186,11 +181,11 @@ export default function Checkout() {
   const blocked = (['BILT', 'LAVA'] as Partner[]).some((p) => redeemError(p) != null)
   const redeemedCents = (['BILT', 'LAVA'] as Partner[]).reduce((s, p) => s + (redeemError(p) ? 0 : (redeem[p] ?? 0) * CENTS_PER_POINT), 0)
 
-  if (step === 'review' && t.blocked) {
+  if (step === 'review' && cart.length > 0 && t.blocked) {
     return (
       <section className="card empty">
-        <h2>Some items have no valid price</h2>
-        <p>Remove those items before checking out.</p>
+        <h2>Nothing here has a price yet</h2>
+        <p>There is nothing to pay for. These items stay in your cart.</p>
         <Link className="button" to="/cart">Back to cart</Link>
       </section>
     )
@@ -225,8 +220,7 @@ export default function Checkout() {
               {unpriced.length > 0 && (
                 <div className="notice">
                   <strong>{unpriced.length === 1 ? 'One item has' : `${unpriced.length} items have`} no price yet.</strong>
-                  <p className="muted small">We never send an unpriced item to Bilt as $0. Remove {unpriced.length === 1 ? 'it' : 'them'} to pay.</p>
-                  <ul className="list compact">{unpriced.map((c) => <li key={c.id}><span>{c.name}</span><button className="ghost" onClick={() => remove(c.id)}>Remove</button></li>)}</ul>
+                  <p className="muted small">Not charged: {unpriced.map((c) => c.name).join(', ')}. {unpriced.length === 1 ? 'It stays' : 'They stay'} in your cart.</p>
                 </div>
               )}
               <Points partners={(['BILT', 'LAVA'] as Partner[]).filter((p) => subtotal(p) > 0)} redeem={redeem} setRedeem={setRedeem} subtotal={subtotal} error={redeemError} />
@@ -240,7 +234,7 @@ export default function Checkout() {
               )}
               <div className="row end">
                 <Link className="button ghost" to="/cart">Back to cart</Link>
-                <button onClick={() => start()} disabled={busy || unpriced.length > 0 || blocked}>{busy ? 'Opening Bilt Checkout…' : 'Pay with Bilt'}</button>
+                <button onClick={() => start()} disabled={busy || blocked}>{busy ? 'Opening Bilt Checkout…' : 'Pay with Bilt'}</button>
               </div>
             </>
           )}

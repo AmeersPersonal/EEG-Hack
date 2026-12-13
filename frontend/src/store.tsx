@@ -158,10 +158,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function addOffer(offer: Offer) {
-    if (!payable(offer.priceCents)) return
     // The model reuses offer ids ("offer-1") across offers and chats, so identify the item by what it is.
     const id = JSON.stringify([offer.partner, offer.title, offer.when, offer.where, offer.priceCents])
-    const item: CartItem = { id, name: offer.title, partner: offer.partner, priceCents: offer.priceCents }
+    const item: CartItem = { id, name: offer.title, partner: offer.partner,
+      ...(payable(offer.priceCents) ? { priceCents: offer.priceCents } : { priceCents: 0, priceMissing: true }) }
     // Added at once: an animation that is interrupted, paused or replaced must not lose the item.
     addItem(item)
     // The pigeon acts out the delivery, one at a time. Meanwhile ask for the next step.

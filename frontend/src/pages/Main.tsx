@@ -194,7 +194,7 @@ function Approval({ offer, outcome, live }: { offer: Offer; outcome: 'added' | '
         {!resolved && live && (
           <div className="actions">
             <button className="ghost small-btn" onClick={() => skipOffer(offer)} disabled={busy}>Not now</button>
-            <button className="small-btn" onClick={() => addOffer(offer)} disabled={busy || !payable(offer.priceCents)}>Add to cart</button>
+            <button className="small-btn" onClick={() => addOffer(offer)} disabled={busy}>Add to cart</button>
           </div>
         )}
       </footer>

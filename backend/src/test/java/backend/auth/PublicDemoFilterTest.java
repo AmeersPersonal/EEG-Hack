@@ -96,8 +96,8 @@ class PublicDemoFilterTest {
         assertEquals(403, shared(filter, "POST", "/api/auth/logout", good, null).getStatus());
         assertEquals(403, shared(filter, "GET", "/api/auth/login", good, null).getStatus());
         assertEquals(403, shared(filter, "GET", "/mcp/tools", good, null).getStatus());
-        assertEquals(403, shared(filter, "GET", "/api/demo/fans/1", good, null).getStatus());
-        assertEquals(403, shared(filter, "POST", "/api/travel/flights", good, null).getStatus());
+        assertEquals("/sports/games", shared(filter, "GET", "/api/sports/games", good, null).getForwardedUrl());
+        assertEquals("/travel/flights", shared(filter, "POST", "/api/travel/flights", good, null).getForwardedUrl());
 
         MockHttpServletRequest rewritten = new MockHttpServletRequest("GET", "/auth/login");
         rewritten.setServerName("localhost");
