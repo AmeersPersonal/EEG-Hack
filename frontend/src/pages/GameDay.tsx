@@ -112,6 +112,12 @@ export default function GameDay() {
   const partner = plan?.lava.dining_partner && (plan.lava.dining_partner as { matched_by?: string }).matched_by === 'checkin_venue'
     ? plan.lava.dining_partner : null
   const game = plan?.game ?? null
+  const ticketInCart = game ? cart.some((c) => c.id === `ticket-${game.id}`) : false
+
+  function addTicket() {
+    if (!game?.ticketPrice) return
+    addItem({ id: `ticket-${game.id}`, name: `${game.away} @ ${game.home} ticket`, partner: 'LAVA', priceCents: game.ticketPrice.price_cents })
+  }
   const option: EarnOption | undefined = plan?.lava.earn_options?.find((o) => o.program === program)
   const inCart = partner ? cart.some((c) => c.id === `dining-${partner.partner_id}`) : false
 
@@ -177,6 +183,14 @@ export default function GameDay() {
               <div className="game-here">
                 <p><strong>{game.away} @ {game.home}</strong> <small className="tag">{game.league}</small><br />
                   <span className="muted">{when(game.startUtc ?? game.date)} · {game.venueName}{game.venueAddress ? `, ${game.venueAddress}` : ''}</span></p>
+                {game.ticketPrice && (
+                  <div className="row">
+                    <span className="price">{dollars(game.ticketPrice.price_cents)}</span>
+                    <div className="grow" />
+                    {ticketInCart ? <Link className="button" to="/cart">In cart: view</Link>
+                      : <button type="button" onClick={addTicket}>Add ticket</button>}
+                  </div>
+                )}
                 {game.teamTicketUrl && <p className="small"><a href={game.teamTicketUrl} target="_blank" rel="noreferrer">View team tickets</a></p>}
               </div>
             )}
@@ -224,8 +238,14 @@ export default function GameDay() {
               <>
                 <h3>Steps from the stadium</h3>
                 <ul className="list compact">
-                  {game.nearbyDining.map((r) => <NearbyRow key={r.id} spot={r} />)}
+                  {game.nearbyDining.map((r) => <NearbyRow key={r.id} spot={r} spendCents={Math.round(spend * 100)} venue={game.venueName ?? venue} />)}
                 </ul>
+                <p className="muted small">Priced at your planned spend.</p>
+                {!partner && (
+                  <label className="field"><span className="label">Planned spend per meal ($)</span>
+                    <input type="number" min={1} value={spend} onChange={(e) => setSpend(Math.max(1, Number(e.target.value) || 1))} />
+                  </label>
+                )}
               </>
             ) : null}
           </section>
@@ -281,11 +301,16 @@ function slotTimes(value: unknown, out: string[] = [], depth = 0): string[] {
   return out
 }
 
-/** One nearby restaurant: name, cuisine, walk time and whether it suits before or after the game. */
-function NearbyRow({ spot }: { spot: NearbySpot }) {
+/** One nearby restaurant with an Add button, priced at the member's planned spend. */
+function NearbyRow({ spot, spendCents, venue }: { spot: NearbySpot; spendCents: number; venue: string }) {
+  const { addItem, cart } = useStore()
+  const id = `dining-${spot.id}`
+  const inCart = cart.some((c) => c.id === id)
   return (
     <li>
       <span className="grow"><strong>{spot.name}</strong> <span className="muted small">{spot.cuisine} · {spot.walk_minutes} min walk · {spot.best_for}</span></span>
+      {inCart ? <Link className="button small-btn" to="/cart">In cart</Link>
+        : <button type="button" className="small-btn" onClick={() => addItem({ id, name: `${spot.name} near ${venue}`, partner: 'LAVA', priceCents: spendCents })}>Add {dollars(spendCents)}</button>}
     </li>
   )
 }
