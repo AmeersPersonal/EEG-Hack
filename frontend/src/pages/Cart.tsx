@@ -25,7 +25,7 @@ export default function Cart() {
             <li key={c.id}>
               <div className="grow">
                 <strong>{c.name}</strong>
-                <span className="muted"><span className={`partner ${c.partner.toLowerCase()}`}>{c.partner}</span></span>
+                <span className="muted"><span className={`partner ${c.partner.toLowerCase()}`}>{c.partner}</span>{c.earn && <span className="tag"> earns {c.earn.program === 'LAVA' ? 'team points' : 'Bilt Points'} at a dining partner</span>}</span>
               </div>
               <div className="buy">
                 <span className="price">{c.priceMissing ? <span className="muted">No price yet</span> : dollars(c.priceCents)}</span>

@@ -1,6 +1,10 @@
 import { Link, useRoute, type Route } from './router'
 import { StoreProvider, useStore } from './store'
 import Main from './pages/Main'
+import GameDay from './pages/GameDay'
+import Chat from './pages/Chat'
+import Explore from './pages/Explore'
+import Trips from './pages/Trips'
 import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
 import Account from './pages/Account'
@@ -9,7 +13,10 @@ import PigeonStage from './pigeon/PigeonStage'
 
 const PAGES: Record<Route, () => React.JSX.Element> = {
   '/': Main,
-  '/chat': Main, // old Chat mode links: the concierge is a chat now
+  '/chat': Chat,
+  '/gameday': GameDay,
+  '/explore': Explore,
+  '/trips': Trips,
   '/cart': Cart,
   '/checkout': Checkout,
   '/account': Account,
@@ -35,6 +42,9 @@ function Shell() {
           <span className={`dot ${online ? 'ok' : online === false ? 'off' : ''}`} title={online ? 'Backend connected' : 'Backend offline'} />
           <button type="button" className={`pillbtn ${activityOpen ? 'active' : ''}`} aria-expanded={activityOpen}
             onClick={() => setActivityOpen(!activityOpen)}>Activity</button>
+          <Link to="/chat" className={`navicon ${route === '/chat' ? 'active' : ''}`}>Chat</Link>
+          <Link to="/gameday" className={`navicon ${route === '/gameday' ? 'active' : ''}`}>Game day</Link>
+          <Link to="/explore" className={`navicon ${route === '/explore' || route === '/trips' ? 'active' : ''}`}>Explore</Link>
           <Link to="/cart" id="cart-link" className={`navicon ${route === '/cart' || route === '/checkout' ? 'active' : ''}`}>
             Cart{cart.length > 0 && <span className="badge">{cart.length}</span>}
           </Link>

@@ -1,9 +1,9 @@
 import { useEffect, useState, type AnchorHTMLAttributes } from 'react'
 
 // Tiny hash router: #/chat, #/checkout … Works with Vite dev and any static host, no extra package.
-export type Route = '/' | '/chat' | '/cart' | '/checkout' | '/account'
+export type Route = '/' | '/chat' | '/gameday' | '/explore' | '/trips' | '/cart' | '/checkout' | '/account'
 
-const ROUTES: Route[] = ['/', '/chat', '/cart', '/checkout', '/account']
+const ROUTES: Route[] = ['/', '/chat', '/gameday', '/explore', '/trips', '/cart', '/checkout', '/account']
 
 function current(): Route {
   const path = window.location.hash.replace(/^#/, '').split('?')[0] || '/'
