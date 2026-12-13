@@ -131,6 +131,13 @@ public class SportsRefresher {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void onReady() {
+        // Says which mode is configured, never the key itself.
+        log.info("Sports import: String Fetch {} (STRING_API_KEY {}), NBA schedules {} (BALLDONTLIE_API_KEY {})."
+                        + " A keyless String quota error falls back to direct page requests.",
+                SportsImport.configuredStringMode(),
+                "keyed".equals(SportsImport.configuredStringMode()) ? "set" : "not set",
+                SportsImport.nbaKeyConfigured() ? "on" : "off (seeded SIMULATED demo games if none in range)",
+                SportsImport.nbaKeyConfigured() ? "set" : "not set");
         if (!onStartup) return;
         log.info("Refreshing public sports data in the background (sports.refresh.on-startup=true)");
         start();
@@ -222,6 +229,9 @@ public class SportsRefresher {
         out.put("runs", runs.stream().map(r -> String.join(" ", r)).toList());
         out.put("results", results);
         out.put("database", db);
+        out.put("stringMode", SportsImport.configuredStringMode());
+        out.put("stringLastRun", SportsImport.lastStringMode);
+        out.put("nbaKeyConfigured", SportsImport.nbaKeyConfigured());
         return out;
     }
 
