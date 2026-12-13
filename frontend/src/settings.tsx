@@ -5,11 +5,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 export type Theme = 'light' | 'dark' | 'auto'
 export type TextSize = 0 | 1 | 2
-export type Settings = { chatMode: boolean; theme: Theme; textSize: TextSize; reduceMotion: boolean }
+export type Settings = { chatMode: boolean; theme: Theme; textSize: TextSize; reduceMotion: boolean; devMode: boolean }
 
 const KEY = 'bilt-concierge-settings'
 const osReduces = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-const DEFAULTS: Settings = { chatMode: false, theme: 'light', textSize: 0, reduceMotion: false }
+const DEFAULTS: Settings = { chatMode: false, theme: 'light', textSize: 0, reduceMotion: false, devMode: false }
 
 function load(): Settings {
   try {
@@ -19,6 +19,7 @@ function load(): Settings {
       theme: raw.theme === 'dark' || raw.theme === 'auto' ? raw.theme : 'light',
       textSize: raw.textSize === 1 || raw.textSize === 2 ? raw.textSize : 0,
       reduceMotion: typeof raw.reduceMotion === 'boolean' ? raw.reduceMotion : osReduces(),
+      devMode: raw.devMode === true,
     }
   } catch {
     return DEFAULTS

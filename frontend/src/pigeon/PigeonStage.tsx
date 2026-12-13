@@ -51,8 +51,8 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
         const peek = Number(perch.dataset.peek) || 0
         if (peek > 0) {
           // waist-up: the ledge is the perch's bottom edge; his feet are below it, hidden by the clip
-          engine.clipY = y
-          y += peek * size
+          if (!perch.dataset.tuck && window.innerWidth <= 820) engine.clipY = y // never clip on desktop
+          if (window.innerWidth <= 820) y += peek * size
         }
       } else {
         size = window.innerWidth < 760 ? 70 : 110
@@ -69,12 +69,25 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
       }
     }
 
+    // Zooming reflows the page in several steps and can swap the perch element (desktop <-> phone layout).
+    // Treat that as a resize, not a trip: snap him to the settled perch instead of flying to a stale spot.
+    let settle = 0
     const onResize = () => {
       fit()
       lastKey = ''
+      previousPerch = document.getElementById('pigeon-perch')
       placePerch()
+      window.clearTimeout(settle)
+      settle = window.setTimeout(() => { fit(); lastKey = ''; previousPerch = document.getElementById('pigeon-perch'); placePerch() }, 180)
     }
     window.addEventListener('resize', onResize)
+    // After a tab switch, a scroll or the phone keyboard opening, re-read the perch so he is never left behind.
+    const resync = () => { if (document.visibilityState !== 'hidden') { lastKey = ''; placePerch() } }
+    document.addEventListener('visibilitychange', resync)
+    window.addEventListener('focus', resync)
+    window.addEventListener('pageshow', resync)
+    window.addEventListener('scroll', resync, { passive: true })
+    window.visualViewport?.addEventListener('resize', onResize)
     const onMotion = () => { engine.reduced = reducedMotion() }
     window.addEventListener('bilt-motion', onMotion)
 
@@ -122,7 +135,13 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
       alive = false
       engineRef.current = null
       pigeonBus.unregister()
+      window.clearTimeout(settle)
       window.removeEventListener('resize', onResize)
+      document.removeEventListener('visibilitychange', resync)
+      window.removeEventListener('focus', resync)
+      window.removeEventListener('pageshow', resync)
+      window.removeEventListener('scroll', resync)
+      window.visualViewport?.removeEventListener('resize', onResize)
       window.removeEventListener('bilt-motion', onMotion)
       engine.dispose()
       engine.canvas.remove()

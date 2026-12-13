@@ -18,6 +18,7 @@ export const SKINS: Skin[] = [
   { id: 'varsity', name: 'Varsity', tier: 'gold', swatch: '#5562a1' },
   { id: 'gold', name: 'Gold lame', tier: 'platinum', swatch: '#ae7e25' },
   { id: 'cyberpunk', name: 'Cyberpunk', tier: 'platinum', swatch: '#2d3343' },
+  { id: 'eeghack', name: 'EEG Hack tee', tier: 'blue', swatch: '#e8702a' },
 ]
 
 export type Look = { name: string; outfit: string }
