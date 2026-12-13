@@ -24,6 +24,7 @@ COPY mock-data/ seed/
 # in app.share.tools.
 # Game schedules are not in the image (sports.db is gitignored), so each start imports them. NBA games
 # also need BALLDONTLIE_API_KEY set in Vercel; MLB needs no key but has no games in the off-season.
+# "demo" always adds 40 SIMULATED demo games (8 each: NBA, MLB, NFL, NHL, MLS, in different states) for testing trips.
 # Secrets are NOT baked in. Set these in Vercel project env vars; the container reads them at runtime
 # (System.getenv in SportsImport), so no ENV line is needed here or wanted:
 #   BALLDONTLIE_API_KEY  NBA schedules (without it, SIMULATED demo games are seeded when no games are in range)
@@ -31,7 +32,7 @@ COPY mock-data/ seed/
 # The startup log and GET /sports/refresh (stringMode, stringLastRun, nbaKeyConfigured) show which mode ran.
 ENV APP_PUBLIC_DEMO=true \
     SPORTS_REFRESH_ON_STARTUP=true \
-    SPORTS_REFRESH_RUNS="nba mlb tickets guide food" \
+    SPORTS_REFRESH_RUNS="nba mlb demo tickets guide food;tickets --league MLB" \
     SPORTS_DB_PATH=/tmp/sports.db \
     SERVER_ADDRESS=0.0.0.0 \
     SPRING_WEB_RESOURCES_STATIC_LOCATIONS=file:/app/static/ \

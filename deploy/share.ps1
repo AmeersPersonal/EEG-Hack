@@ -39,7 +39,7 @@ $settings = @{
     SERVER_ADDRESS                        = '127.0.0.1'
     # Collect game schedules in the background; NBA needs BALLDONTLIE_API_KEY in lava-mock/.env
     SPORTS_REFRESH_ON_STARTUP             = 'true'
-    SPORTS_REFRESH_RUNS                   = 'nba mlb tickets guide food'
+    SPORTS_REFRESH_RUNS                   = 'nba mlb demo tickets guide food;tickets --league MLB'
     APP_PUBLIC_DEMO                       = 'false'
     BILT_MCP_DEBUG_ENDPOINT               = 'false'
     SPRING_WEB_RESOURCES_STATIC_LOCATIONS = 'file:../frontend/dist/'

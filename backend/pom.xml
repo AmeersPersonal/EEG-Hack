@@ -68,7 +68,7 @@
 							</sources>
 						</configuration>
 					</execution>
-					<!-- The sports importer's packaged venue list and SQLite schema -->
+					<!-- The sports importer's packaged venue list, SQLite schema and SIMULATED demo games -->
 					<execution>
 						<id>lava-mock-resources</id>
 						<phase>generate-resources</phase>
@@ -80,6 +80,7 @@
 									<includes>
 										<include>venues.json</include>
 										<include>sports.sql</include>
+										<include>demo-games.json</include>
 									</includes>
 								</resource>
 							</resources>
