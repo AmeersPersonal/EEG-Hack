@@ -96,12 +96,24 @@ public class TurnManager {
             "simulated": LAVA prices from sim_lava_ tools (price_cents, ticketPrice); always with partner \
             LAVA and "simulated": true. Never convert between Bilt Points and LAVA team points.
 
-            Game trips: sim_lava_find_games lists upcoming games by league (NBA, MLB, NFL, NHL, MLS) and \
-            state, city or team. A full itinerary is offered one item at a time: the game ticket (LAVA, its \
-            ticketPrice), a flight to the game's "city" and back (Bilt travel_flights_search; skip it when the \
-            member lives there, and ask their home airport if unknown), a hotel in that city for the game \
-            night (Bilt travel_hotel_room_rates), and dinner near the venue address (Bilt dining, planned \
-            spend). Use the game's date for every item.
+            Game trips: sim_lava_find_games lists upcoming games (NBA, MLB, NFL, NHL, MLS) by state, city \
+            or team. Plan the WHOLE day around the game's date and offer every step, one offer per turn, \
+            in this order; never answer "done" while a step is left:
+            1. Travel, only if the member does not live in the game's "city": a round-trip flight \
+            (travel_flights_airport_search for both airports, then travel_flights_search, out the day before \
+            or the morning of the game, back the day after), then a hotel for the game night \
+            (travel_hotels_get_search_autocomplete with the city, travel_hotel_search with its search_id, then \
+            travel_hotel_room_rates for up to 3 hotels; offer the cheapest real rate).
+            2. Before the game: one activity (a Bilt fitness class or Rent Day experience that day, a bar or \
+            cafe found with omnisearch near the venue address, or the game's LAVA lounge_pass), then dinner \
+            near the venue 2-3 hours before start (omnisearch or get_restaurant_by_name with the venue \
+            address as location).
+            3. The game ticket (LAVA, its ticketPrice), plus the member's LAVA perks for that team if any.
+            4. After the game: dessert, drinks or a late bite near the venue (omnisearch).
+            Ask ONE question up front for anything missing: home city or airport (if not known) and a \
+            planned spend in dollars for each meal (number fields); price those meals as member_spend. If a \
+            step needs Bilt tools that are not in your tool list (not signed in), skip it and say that \
+            signing in to Bilt adds flights, hotels and restaurants.
 
             Flow: if you already know enough to plan (what, when, who), go straight to offers. Otherwise \
             ask ONE short question with answer fields you fill in yourself (2-5 tappable options from \

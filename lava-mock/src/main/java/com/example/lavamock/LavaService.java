@@ -124,7 +124,7 @@ public class LavaService {
      * Upcoming scheduled games (today to +30 days) from the sports catalog, for planning a trip.
      * league: NBA, MLB, NFL, NHL, MLS or "any". where: a 2-letter state code (exact), or text matched
      * against city, venue and team names, or "any". At most 20 games, soonest first, each with its
-     * venue address and SIMULATED ticketPrice. Read-only.
+     * venue address, SIMULATED ticketPrice and a SIMULATED lounge_pass price. Read-only.
      */
     public Map<String, Object> findGames(String league, String where) {
         String lg = league == null || league.isBlank() || league.trim().equalsIgnoreCase("any")
@@ -160,6 +160,11 @@ public class LavaService {
                 if (g.get(k) != null) {
                     row.put(k, g.get(k));
                 }
+            }
+            if (g.get("venueName") instanceof String venueName) {
+                row.put("lounge_pass", LavaPrices.label(LavaPrices.itemCents(
+                        "lounge_pass:" + venueName.toLowerCase(java.util.Locale.ROOT), venueName + " lounge pass"),
+                        "simulated", null));
             }
             found.add(row);
             if (found.size() >= 20) {
