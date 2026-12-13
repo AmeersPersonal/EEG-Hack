@@ -46,13 +46,16 @@ public class ProductSuggestion {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Catalogue entry with preference tags.
+     *   Catalogue entry with preference tags. priceCents is a SIMULATED LAVA price
+     *   (priceSource "simulated", simulated true); BILT sample items have priceCents null, since
+     *   only Bilt tools may price a Bilt item.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   Something that can be suggested.
+     *   Something that can be suggested, with a clearly labeled demo price when it is a LAVA item.
      * ============================================================================
      */
-    record Product(String id, String name, Rewards.Partner partner, List<String> tags) {
+    record Product(String id, String name, Rewards.Partner partner, List<String> tags, Long priceCents,
+                   String priceSource, Boolean simulated) {
     }
 
     /**
@@ -97,7 +100,8 @@ public class ProductSuggestion {
      *   One recommendation and the reason for it.
      * ============================================================================
      */
-    record Suggestion(String id, String name, Rewards.Partner partner, String reason, boolean sample) {
+    record Suggestion(String id, String name, Rewards.Partner partner, String reason, boolean sample,
+                      Long priceCents, String priceSource) {
     }
 
     private final Catalog catalog;
@@ -172,7 +176,7 @@ public class ProductSuggestion {
                         !matched ? "Popular with other shoppers"
                                 : s.taste() > 0 && s.peers() > 0 ? "Matches your interests and similar shoppers bought it"
                                 : s.taste() > 0 ? "Matches your interests" : "Similar shoppers bought it",
-                        true))
+                        true, s.product().priceCents(), s.product().priceSource()))
                 .toList();
     }
 

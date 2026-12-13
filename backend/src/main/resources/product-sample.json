@@ -1,12 +1,12 @@
 {
   "products": [
-    {"id": "jazz-ticket", "name": "Sample Jazz Night Ticket", "partner": "LAVA", "tags": ["music", "nightlife"]},
-    {"id": "game-ticket", "name": "Sample Basketball Ticket", "partner": "LAVA", "tags": ["sports"]},
-    {"id": "lounge-pass", "name": "Sample Arena Lounge Pass", "partner": "LAVA", "tags": ["sports", "drinks"]},
-    {"id": "tasting-pass", "name": "Sample Food Festival Pass", "partner": "LAVA", "tags": ["food"]},
-    {"id": "dinner-credit", "name": "Sample Neighborhood Dinner", "partner": "BILT", "tags": ["food", "dining"]},
-    {"id": "cocktail-bar", "name": "Sample Cocktail Bar Tab", "partner": "BILT", "tags": ["drinks", "nightlife"]},
-    {"id": "fitness-class", "name": "Sample Fitness Class", "partner": "BILT", "tags": ["fitness", "wellness"]}
+    {"id": "jazz-ticket", "name": "Sample Jazz Night Ticket", "partner": "LAVA", "tags": ["music", "nightlife"], "priceCents": 4500, "priceSource": "simulated", "simulated": true},
+    {"id": "game-ticket", "name": "Sample Basketball Ticket", "partner": "LAVA", "tags": ["sports"], "priceCents": 9500, "priceSource": "simulated", "simulated": true},
+    {"id": "lounge-pass", "name": "Sample Arena Lounge Pass", "partner": "LAVA", "tags": ["sports", "drinks"], "priceCents": 8500, "priceSource": "simulated", "simulated": true},
+    {"id": "tasting-pass", "name": "Sample Food Festival Pass", "partner": "LAVA", "tags": ["food"], "priceCents": 6500, "priceSource": "simulated", "simulated": true},
+    {"id": "dinner-credit", "name": "Sample Neighborhood Dinner", "partner": "BILT", "tags": ["food", "dining"], "priceCents": null, "priceSource": null, "simulated": true},
+    {"id": "cocktail-bar", "name": "Sample Cocktail Bar Tab", "partner": "BILT", "tags": ["drinks", "nightlife"], "priceCents": null, "priceSource": null, "simulated": true},
+    {"id": "fitness-class", "name": "Sample Fitness Class", "partner": "BILT", "tags": ["fitness", "wellness"], "priceCents": null, "priceSource": null, "simulated": true}
   ],
   "shoppers": [
     {"preferences": ["music", "nightlife"], "bought": ["jazz-ticket", "cocktail-bar"]},
