@@ -55,7 +55,9 @@ export class PigeonEngine {
   private fill!: THREE.DirectionalLight
   private shadow!: THREE.Mesh
   private perch = new THREE.Vector3()
-  private reduced: boolean
+  reduced: boolean
+  /** Screen y (px from the top) below which he is not drawn: the page's ledge, so he can show waist-up. */
+  clipY: number | null = null
 
   /** Called mid-throw with the parcel's screen position, so the page can fly it to the cart. */
   onThrow?: (screen: { x: number; y: number }) => void
@@ -130,7 +132,7 @@ export class PigeonEngine {
 
   /** Keep the lights aimed at the pigeon wherever it is; the key follows the cursor a little. */
   private aimLights() {
-    const s = this.root.scale.x * this.modelHeight
+    const s = Math.max(1e-3, this.root.scale.x * this.modelHeight) // never let the shadow camera collapse to zero size
     const target = this.root.position.clone().add(new THREE.Vector3(0, s * 0.55, 0))
     let px = 0, py = 0
     if (this.pointer) {
@@ -157,6 +159,10 @@ export class PigeonEngine {
   private body: THREE.MeshStandardMaterial | null = null
   private defaultMap: THREE.Texture | null = null
   private outfitMap: THREE.Texture | null = null
+  /** True while he is off his perch (flying to a new spot or delivering), so the page can hide the floor shadow. */
+  get away() {
+    return this.busy || !this.onPerch
+  }
   get loaded() {
     return this.model != null
   }
@@ -389,6 +395,13 @@ export class PigeonEngine {
       this.animatedHead.copy(head.quaternion)
       this.lookAtPointer(dt)
     }
+    const clip = this.clipY != null && !this.away && !this.filmMode
+    this.renderer.setScissorTest(clip)
+    if (clip) {
+      const h = this.canvas.clientHeight
+      const keep = Math.max(0, Math.min(h, this.clipY as number))
+      this.renderer.setScissor(0, h - keep, this.canvas.clientWidth, keep)
+    }
     try {
       this.renderer.render(this.scene, this.camera)
     } finally {
@@ -436,12 +449,16 @@ export class PigeonEngine {
 
   /** Head follows the cursor, eased; the effect fades in/out instead of switching (no snaps). */
   private lookAtPointer(dt: number) {
-    if (!this.head) return
+    // A single NaN here (zero-size pigeon mid-flight, odd pointer event) would stick in `look` forever and
+    // fold the head bone into nothing: the body renders, the head vanishes. Guard every input and reset.
+    if (!this.head || this.root.scale.x < 1e-3) return
+    if (!Number.isFinite(this.look.x + this.look.y + this.look.w)) this.look = { x: 0, y: 0, w: 0 }
     const allowed = !this.reduced && !!this.pointer && !this.busy && !this.napping && !this.oneShot
     if (allowed) {
       const me = this.worldToScreen(this.root.position.clone().add(new THREE.Vector3(0, this.root.scale.x * this.modelHeight * 0.85, 0)))
       const tx = THREE.MathUtils.clamp((this.pointer!.x - me.x) / 700, -1, 1)
       const ty = THREE.MathUtils.clamp((this.pointer!.y - me.y) / 700, -1, 1)
+      if (!Number.isFinite(tx + ty)) return
       const k = 1 - Math.exp(-dt * 5)
       this.look.x += (tx - this.look.x) * k
       this.look.y += (ty - this.look.y) * k
@@ -455,6 +472,7 @@ export class PigeonEngine {
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(toParent)
     const q = new THREE.Quaternion().setFromAxisAngle(up, this.look.x * 0.45 * this.look.w)
       .multiply(new THREE.Quaternion().setFromAxisAngle(right, this.look.y * 0.2 * this.look.w))
+    if (!Number.isFinite(q.x + q.y + q.z + q.w)) return
     this.head.quaternion.premultiply(q)
   }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import Rich from '../Rich'
 import { useStore } from '../store'
+import { readable } from '../turns'
 
 // Free-form chat with the concierge. The reply streams in as the model writes it and is formatted as it grows.
 // (The home page is the guided, turn-by-turn concierge; this is the open conversation.)
@@ -11,7 +12,10 @@ const KEY = 'bilt-concierge-chatmode'
 const IDEAS = ['What is happening this week?', 'I am demo member BLT-1003. What can I get with my team points?', 'Plan a dinner before a Knicks game']
 
 function load(): { id: string | null; msgs: Msg[] } {
-  try { return JSON.parse(sessionStorage.getItem(KEY) ?? '') } catch { return { id: null, msgs: [] } }
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '') as { id: string | null; msgs: Msg[] }
+    return { id: saved.id, msgs: saved.msgs.filter((m) => m.from !== 'bot' || m.text) } // a reply cut off by leaving the page is not kept
+  } catch { return { id: null, msgs: [] } }
 }
 
 export default function Chat() {
@@ -22,16 +26,20 @@ export default function Chat() {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const abort = useRef<AbortController | null>(null)
+  const lastSent = useRef('')
   const end = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    try { sessionStorage.setItem(KEY, JSON.stringify({ id, msgs: msgs.filter((m) => m.from !== 'error') })) } catch { /* storage unavailable */ }
+    try { sessionStorage.setItem(KEY, JSON.stringify({ id, msgs: msgs.filter((m) => m.from !== 'error' && (m.from !== 'bot' || m.text)) })) } catch { /* storage unavailable */ }
     end.current?.scrollIntoView({ block: 'end' })
   }, [id, msgs])
+
+  useEffect(() => () => abort.current?.abort(), []) // leaving the page stops the stream
 
   async function send(text: string) {
     const message = text.trim()
     if (!message || busy) return
+    lastSent.current = message
     setDraft('')
     setBusy(true)
     setMsgs((m) => [...m, { from: 'me', text: message }, { from: 'bot', text: '' }])
@@ -40,7 +48,7 @@ export default function Chat() {
     try {
       const reply = await api.chatStream(id, message, grow, abort.current.signal)
       setId(reply.conversationId)
-      setMsgs((m) => m.map((x, i) => (i === m.length - 1 ? { from: 'bot', text: reply.reply || x.text } : x)))
+      setMsgs((m) => m.map((x, i) => (i === m.length - 1 ? (reply.reply || x.text ? { from: 'bot', text: reply.reply || x.text } : { from: 'error', text: 'No answer came back. Try again.' }) : x)))
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') {
         setMsgs((m) => (m.at(-1)?.text ? m : m.slice(0, -1)))
@@ -48,7 +56,7 @@ export default function Chat() {
         const reason = e instanceof api.BackendError ? e.message : "Can't reach the concierge. Is the backend running?"
         // An unknown conversation (the backend restarted) is not the member's fault: start fresh next time.
         if (reason.startsWith('Unknown conversation')) setId(null)
-        setMsgs((m) => [...m.slice(0, -1), { from: 'error', text: reason.includes('GEMINI_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : reason }])
+        setMsgs((m) => [...m.slice(0, -1), { from: 'error', text: readable(reason) }])
       }
     }
     setBusy(false)
@@ -56,7 +64,7 @@ export default function Chat() {
 
   return (
     <div className="chatmode">
-      <div className="thread">
+      <div className="thread" role="log" aria-live="polite" aria-label="Conversation">
         {msgs.length === 0 && (
           <div className="hero">
             <p className="muted">Ask {look.name} anything about your Bilt account, events or dining.</p>
@@ -67,9 +75,10 @@ export default function Chat() {
           <div key={i} className={`line ${m.from === 'me' ? 'from-me' : 'from-concierge'}`}>
             {m.from === 'bot' && <img className="avatar" src="/pigeon-avatar.png" alt="" />}
             <div className={`bubble ${m.from === 'error' ? 'error-bubble' : ''}`}>
-              {m.from === 'me' ? <p>{m.text}</p>
+              {m.from === 'error' ? <><p>{m.text}</p>{!busy && lastSent.current && <button type="button" className="link" onClick={() => { setMsgs((x) => x.slice(0, -2)); void send(lastSent.current) }}>Try again</button>}</>
+                : m.from === 'me' ? <p>{m.text}</p>
                 : m.text ? <Rich text={m.text} />
-                  : <span className="typing" role="status" aria-label={`${look.name} is thinking`}><span /><span /><span /></span>}
+                  : <span className="typing" aria-hidden="true"><span /><span /><span /></span>}
             </div>
           </div>
         ))}
