@@ -140,7 +140,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       pigeonBus.poke()
     } catch (e) {
       const reason = e instanceof api.BackendError ? e.message : "Can't reach the concierge. Is the backend running?"
-      const message = reason.includes('GEMINI_API_KEY')
+      const message = reason.includes('_API_KEY')
         ? 'The concierge is temporarily unavailable. Try again in a moment.'
         : reason
       setEntries((list) => [...list, { from: 'error', text: message, input }])

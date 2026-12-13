@@ -48,7 +48,7 @@ export default function Chat() {
         const reason = e instanceof api.BackendError ? e.message : "Can't reach the concierge. Is the backend running?"
         // An unknown conversation (the backend restarted) is not the member's fault: start fresh next time.
         if (reason.startsWith('Unknown conversation')) setId(null)
-        setMsgs((m) => [...m.slice(0, -1), { from: 'error', text: reason.includes('GEMINI_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : reason }])
+        setMsgs((m) => [...m.slice(0, -1), { from: 'error', text: reason.includes('_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : reason }])
       }
     }
     setBusy(false)

@@ -48,7 +48,7 @@ export default function Main() {
             )}
             {last?.from === 'error' && !busy && (
               <ErrorLine
-                text={last.text.includes('GEMINI_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : last.text}
+                text={last.text.includes('_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : last.text}
                 canRetry={!!last.input || (entries.length === 2 && entries[0].from === 'me')}
               />
             )}

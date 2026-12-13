@@ -9,7 +9,7 @@ const BASE = import.meta.env.VITE_API_BASE ?? '/api'
 /** live: real backend data. error: the backend answered but refused (its reason is shown, not sample data). */
 export type Result<T> = { data: T; live: boolean; error?: string }
 
-/** Thrown when the backend is reachable but answers with an error (e.g. 503 "Check GEMINI_API_KEY"). */
+/** Thrown when the backend is reachable but answers with an error (e.g. 503 "Check ANTHROPIC_API_KEY"). */
 export class BackendError extends Error {}
 
 /** Plain words for the statuses the backend uses when it sends no reason of its own. */
