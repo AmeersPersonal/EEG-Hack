@@ -62,7 +62,7 @@ export default function Account() {
 
         {team && (
           <>
-            <h2 className="spaced">Team points <small className="tag">simulated</small></h2>
+            <h2 className="spaced">Team points <small className="tag sim-label">simulated</small></h2>
             <dl className="meta">
               <div><dt>{team.currency}</dt><dd>{team.balance.toLocaleString()} · {team.tier}</dd></div>
               {team.next_tier && <div><dt>Next tier</dt><dd>{team.next_tier.points_to_go.toLocaleString()} to {team.next_tier.tier}</dd></div>}
@@ -180,7 +180,7 @@ function LavaCard({ fanId, refreshFan }: { fanId: string | null; refreshFan: () 
 
   return (
     <form className="card" onSubmit={(e) => { e.preventDefault(); void link() }}>
-      <h2>Team account <small className="tag">simulated</small></h2>
+      <h2>Team account <small className="tag sim-label">simulated</small></h2>
       {fanId ? <p>Linked to fan <code>{fanId}</code>. Perks, team points and dining earning use this profile.</p>
         : <p className="muted">Not linked yet. Link your Bilt member to a team profile to see perks and earn at dining partners.</p>}
       <div className="row">

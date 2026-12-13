@@ -5,11 +5,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 export type Theme = 'light' | 'dark' | 'auto'
 export type TextSize = 0 | 1 | 2
-export type Settings = { chatMode: boolean; theme: Theme; textSize: TextSize; reduceMotion: boolean; devMode: boolean }
+export type Settings = { chatMode: boolean; theme: Theme; textSize: TextSize; reduceMotion: boolean; devMode: boolean; showSources: boolean }
 
 const KEY = 'bilt-concierge-settings'
 const osReduces = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-const DEFAULTS: Settings = { chatMode: false, theme: 'light', textSize: 0, reduceMotion: false, devMode: false }
+const DEFAULTS: Settings = { chatMode: false, theme: 'light', textSize: 0, reduceMotion: false, devMode: false, showSources: false }
 
 function load(): Settings {
   try {
@@ -20,6 +20,7 @@ function load(): Settings {
       textSize: raw.textSize === 1 || raw.textSize === 2 ? raw.textSize : 0,
       reduceMotion: typeof raw.reduceMotion === 'boolean' ? raw.reduceMotion : osReduces(),
       devMode: raw.devMode === true,
+      showSources: raw.showSources === true,
     }
   } catch {
     return DEFAULTS
@@ -46,6 +47,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     document.documentElement.dataset.text = String(settings.textSize)
     document.documentElement.dataset.motion = settings.reduceMotion ? 'reduced' : 'full'
+    // Simulated-data labels (.sim-label) show only when the presenter turns data sources on.
+    document.documentElement.dataset.sources = settings.showSources ? 'shown' : 'hidden'
     window.dispatchEvent(new Event('bilt-motion'))
     try { localStorage.setItem(KEY, JSON.stringify(settings)) } catch { /* storage unavailable */ }
   }, [settings, systemDark])

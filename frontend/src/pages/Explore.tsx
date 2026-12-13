@@ -82,7 +82,7 @@ function Games() {
         </div>}
         {!mine && <>
           <label className="field"><span className="label">League</span>
-            <select value={league} onChange={(e) => setLeague(e.target.value)}><option>NBA</option><option>MLB</option></select></label>
+            <select value={league} onChange={(e) => setLeague(e.target.value)}><option>NBA</option><option>MLB</option><option>NFL</option><option>NHL</option><option>MLS</option></select></label>
           <label className="field grow"><span className="label">Team</span>
             <input value={team} onChange={(e) => setTeam(e.target.value)} placeholder="Miami Heat" /></label>
         </>}
@@ -122,7 +122,7 @@ function Events() {
           {events.map((e) => (
             <li key={e.id}>
               <div className="grow"><strong>{e.name}</strong><span className="muted">{e.date} · {e.venue}, {e.city}{e.perk ? ` · ${e.perk}` : ''}</span></div>
-              {e.sample && <span className="tag">sample</span>}
+              {e.sample && <span className="tag sim-label">sample</span>}
               <Link className="button ghost" to="/trips" onClick={() => sessionStorage.setItem('bilt-concierge-trip-event', e.id)}>Plan trip</Link>
             </li>
           ))}
@@ -159,7 +159,7 @@ function Picks() {
           {picks.map((s) => (
             <li key={s.id}>
               <div className="grow"><strong>{s.name}</strong><span className="muted"><span className={`partner ${s.partner.toLowerCase()}`}>{s.partner}</span> {s.reason}</span></div>
-              {s.sample && <span className="tag">sample</span>}
+              {s.sample && <span className="tag sim-label">sample</span>}
             </li>
           ))}
         </ul>
