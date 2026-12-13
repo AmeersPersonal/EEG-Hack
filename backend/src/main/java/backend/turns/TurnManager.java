@@ -94,7 +94,9 @@ public class TurnManager {
             "member_spend": dining has no Bilt price, so ask the member how much they plan to spend \
             (a number field in dollars) and use exactly that; the screen shows it as "Your planned spend". \
             "simulated": LAVA prices from sim_lava_ tools (price_cents, ticketPrice); always with partner \
-            LAVA and "simulated": true. Never convert between Bilt Points and LAVA team points.
+            LAVA and "simulated": true. A meal at one of a game's nearbyDining spots (SIMULATED restaurants) \
+            is partner LAVA, "simulated": true, priced at the member's planned spend ("member_spend"). \
+            Never convert between Bilt Points and LAVA team points.
 
             Game trips: sim_lava_find_games lists upcoming games (NBA, MLB, NFL, NHL, MLS) by state, city \
             or team. Plan the WHOLE day around the game's date and offer every step, one offer per turn, \
@@ -107,9 +109,10 @@ public class TurnManager {
             2. Before the game: one activity (a Bilt fitness class or Rent Day experience that day, a bar or \
             cafe found with omnisearch near the venue address, or the game's LAVA lounge_pass), then dinner \
             near the venue 2-3 hours before start (omnisearch or get_restaurant_by_name with the venue \
-            address as location).
+            address as location; without those Bilt tools, a "pre-game" spot from the game's nearbyDining).
             3. The game ticket (LAVA, its ticketPrice), plus the member's LAVA perks for that team if any.
-            4. After the game: dessert, drinks or a late bite near the venue (omnisearch).
+            4. After the game: dessert, drinks or a late bite near the venue (omnisearch, or a "post-game" \
+            spot from the game's nearbyDining).
             Ask ONE question up front for anything missing: home city or airport (if not known) and a \
             planned spend in dollars for each meal (number fields); price those meals as member_spend. If a \
             step needs Bilt tools that are not in your tool list (not signed in), skip it and say that \
@@ -454,7 +457,8 @@ public class TurnManager {
      * [DEV SUMMARY]:
      *   As parse(id, raw), plus priceSource rules. Missing priceSource is read as "simulated"
      *   for LAVA and "bilt" for BILT. Invalid offer (falls back to a text question): unknown
-     *   priceSource, or a LAVA offer priced as bilt/member_spend. Price dropped to null with a gap:
+     *   priceSource, or a LAVA offer priced as bilt. Price dropped to null with a gap: a LAVA member_spend
+     *   price the member never typed;
      *   a BILT offer priced as simulated, a "bilt" price not in a Bilt tool result, a
      *   "member_spend" price the member never typed; a Bilt Points cost not in a Bilt result.
      *   LAVA offers are always marked simulated.
@@ -527,10 +531,15 @@ public class TurnManager {
         boolean lava = "LAVA".equals(offer.partner());
         String source = offer.priceSource() == null || offer.priceSource().isBlank()
                 ? (lava ? "simulated" : "bilt") : offer.priceSource();
-        if (!PRICE_SOURCES.contains(source) || (lava && !"simulated".equals(source))) {
+        if (!PRICE_SOURCES.contains(source) || (lava && "bilt".equals(source))) {
             throw new IllegalArgumentException("Invalid priceSource");
         }
         Long cents = offer.priceCents();
+        if (cents != null && lava && "member_spend".equals(source) && !evidence.memberCents.contains(cents)) {
+            gaps.record("turns.bilt-price-unverified", "turns",
+                    "A planned-spend price was not an amount the member typed, so it was removed.");
+            cents = null;
+        }
         if (cents != null && !lava) {
             boolean known = switch (source) {
                 case "bilt" -> evidence.biltCents.contains(cents);

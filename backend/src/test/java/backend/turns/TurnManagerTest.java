@@ -79,6 +79,13 @@ class TurnManagerTest {
         assertEquals("simulated", ticket.priceSource());
         assertTrue(ticket.simulated());
         assertEquals("question", manager.parse("d", offer("LAVA", "bilt", 9500)).kind());
+        var evidence = new TurnManager.Evidence();
+        evidence.member("about $45");
+        var meal = manager.parse("d", offer("LAVA", "member_spend", 4500), evidence).offer();
+        assertEquals(4500L, meal.priceCents());
+        assertEquals("member_spend", meal.priceSource());
+        assertTrue(meal.simulated());
+        assertNull(manager.parse("d", offer("LAVA", "member_spend", 9900), evidence).offer().priceCents());
         assertEquals("question", manager.parse("d", offer("BILT", "guess", 9500)).kind());
     }
 }

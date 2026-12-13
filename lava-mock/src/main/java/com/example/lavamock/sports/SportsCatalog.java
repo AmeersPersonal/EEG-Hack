@@ -85,7 +85,12 @@ public final class SportsCatalog {
                     }
                 }
             }
-            for (var game : games) game.put("ticketPrice", ticketPrice(db, game));
+            for (var game : games) {
+                game.put("ticketPrice", ticketPrice(db, game));
+                // SIMULATED: fictional restaurants a short walk from the venue.
+                if (game.get("venueName") instanceof String name)
+                    game.put("nearbyDining", NearbyDining.forVenue((String) game.get("venueId"), name));
+            }
             return games;
         });
     }

@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import com.example.lavamock.sports.LavaPrices;
+import com.example.lavamock.sports.NearbyDining;
 import com.example.lavamock.sports.SportsCatalog;
 import com.example.lavamock.sports.SportsPaths;
 import java.time.temporal.ChronoUnit;
@@ -156,7 +157,7 @@ public class LavaService {
             }
             Map<String, Object> row = new LinkedHashMap<>();
             for (String k : List.of("id", "league", "date", "startLocal", "away", "home", "venueName", "venueAddress",
-                    "city", "state", "teamTicketUrl", "ticketPrice", "sample", "simulated", "source")) {
+                    "city", "state", "teamTicketUrl", "ticketPrice", "nearbyDining", "sample", "simulated", "source")) {
                 if (g.get(k) != null) {
                     row.put(k, g.get(k));
                 }
@@ -177,7 +178,8 @@ public class LavaService {
         out.put("games", found);
         out.put("data_notice", "Games with sample/simulated true are SIMULATED demo games; others are imported "
                 + "public schedules. ticketPrice is a SIMULATED LAVA price in USD, never a Bilt price. No seat "
-                + "availability or ticket ownership is implied. 'city' is the nearest metro for flights and hotels.");
+                + "availability or ticket ownership is implied. 'city' is the nearest metro for flights and hotels. "
+                + NearbyDining.NOTICE);
         return out;
     }
 
