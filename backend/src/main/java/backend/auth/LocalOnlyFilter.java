@@ -9,6 +9,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -23,6 +24,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   session when a public tunnel forwards webhooks, against DNS rebinding and against cross-site
  *   writes. A request with no Origin (curl, server-to-server) passes the Origin check.
  *   A tunnel configured to rewrite Host to localhost would defeat the Host check.
+ *   app.public-demo=true (hosted container only, default false) replaces these rules with an
+ *   allowlist: the built frontend plus demo endpoints under /api; everything else is 403.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   Only this computer can use a member's signed-in session, and other websites the member visits
@@ -38,6 +41,15 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
     private static final Pattern LOCAL_ORIGIN =
             Pattern.compile("https?://(localhost|127\\.0\\.0\\.1|\\[::1])(:\\d{1,5})?");
     private static final String WEBHOOK_PATH = "/webhooks/bilt";
+    /** Public demo: no sign-in, MCP, travel or member data. */
+    private static final Pattern PUBLIC_READS = Pattern.compile(
+            "/(health|events|gaps|rewards|auth/status|checkout/sessions/[\\w-]+(/rewards)?)");
+    private static final Pattern PUBLIC_WRITES = Pattern.compile(
+            "/(chat(/stream)?|suggestions|checkout/sessions(/[\\w-]+/simulate-payment)?)");
+    private static final Pattern FRONTEND = Pattern.compile("/|/index\\.html|/assets/[\\w.-]+");
+
+    @Value("${app.public-demo:false}")
+    private boolean publicDemo;
 
     /**
      * ============================================================================
@@ -55,6 +67,10 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (publicDemo) {
+            publicDemo(request, response, chain);
+            return;
+        }
         String origin = request.getHeader("Origin");
         boolean foreignWrite = origin != null && !READ_METHODS.contains(request.getMethod())
                 && !LOCAL_ORIGIN.matcher(origin).matches();
@@ -64,5 +80,37 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
         } else {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
         }
+    }
+
+    /**
+     * ============================================================================
+     * @function: publicDemo
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Matches the decoded, normalized servlet path. Serves the frontend files and the webhook;
+     *   forwards allowlisted /api/x to /x (the dev server does this rewrite locally); else 403.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   A public demo anyone can open, with no way to reach a Bilt account.
+     * ============================================================================
+     */
+    private void publicDemo(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String path = request.getServletPath();
+        boolean read = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
+        if (WEBHOOK_PATH.equals(path) || (read && FRONTEND.matcher(path).matches())) {
+            chain.doFilter(request, response);
+            return;
+        }
+        if (path.startsWith("/api/")) {
+            String target = path.substring(4);
+            Pattern allowed = read ? PUBLIC_READS : "POST".equals(request.getMethod()) ? PUBLIC_WRITES : null;
+            if (allowed != null && allowed.matcher(target).matches()) {
+                request.getRequestDispatcher(target).forward(request, response);
+                return;
+            }
+        }
+        response.sendError(HttpServletResponse.SC_FORBIDDEN);
     }
 }

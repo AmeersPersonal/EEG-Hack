@@ -1,17 +1,27 @@
 package backend.ai;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -47,9 +57,14 @@ public class AiGateway {
     private static final String BAD_KEY = "The AI service did not accept the API key. Check GEMINI_API_KEY.";
     private static final String DOWN = "The AI service is temporarily unavailable; try again.";
 
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final String apiKey;
     private final URI url;
+    private final String model;
+    private final URI streamUrl;
+    private final String thinkingLevel;
+    /** Longest a streamed answer may take; the request timeout covers only the wait for its start. */
+    Duration streamLimit = Duration.ofSeconds(120);
 
     /**
      * ============================================================================
@@ -63,11 +78,32 @@ public class AiGateway {
      *   Wiring only.
      * ============================================================================
      */
+    @Autowired
     public AiGateway(@Value("${gemini.api-key:}") String apiKey,
                      @Value("${gemini.base-url}") String baseUrl,
-                     @Value("${gemini.model}") String model) {
+                     @Value("${gemini.model}") String model,
+                     @Value("${gemini.thinking-level:}") String thinkingLevel) {
         this.apiKey = apiKey;
+        this.model = model;
         this.url = URI.create(baseUrl + "/v1beta/models/" + model + ":generateContent");
+        this.streamUrl = URI.create(baseUrl + "/v1beta/models/" + model + ":streamGenerateContent?alt=sse");
+        this.thinkingLevel = thinkingLevel;
+    }
+
+    /**
+     * ============================================================================
+     * @function: AiGateway
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   The model's default thinking level.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Wiring only.
+     * ============================================================================
+     */
+    AiGateway(String apiKey, String baseUrl, String model) {
+        this(apiKey, baseUrl, model, "");
     }
 
     /**
@@ -85,36 +121,14 @@ public class AiGateway {
      * ============================================================================
      */
     public JsonNode complete(String system, List<JsonNode> history, List<BiltConnector.McpTool> tools) {
-        if (apiKey.isBlank()) {
-            log.warn("Gemini not called: GEMINI_API_KEY is not set");
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "The AI service is not set up: GEMINI_API_KEY is not set.");
-        }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", system))));
-        body.put("contents", history);
-        if (!tools.isEmpty()) {
-            body.put("tools", List.of(Map.of("functionDeclarations", tools.stream().map(AiGateway::declaration).toList())));
-        }
-        body.put("generationConfig", Map.of("maxOutputTokens", 16000));
-        body.put("store", false);
-        HttpRequest.Builder builder = HttpRequest.newBuilder(url)
-                .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(120))
-                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
-        try {
-            builder.header("x-goog-api-key", apiKey);
-        } catch (IllegalArgumentException e) {
-            // The JDK's message quotes the whole key, so the exception is dropped here.
-            log.warn("Gemini not called: GEMINI_API_KEY has characters that cannot be sent");
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BAD_KEY);
-        }
-        HttpRequest request = builder.build();
+        HttpRequest request = request(url, system, history, tools);
         try {
             for (int attempt = 0; ; attempt++) {
-                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                long started = System.nanoTime();
+                HttpResponse<String> response = send(request, HttpResponse.BodyHandlers.ofString());
                 int status = response.statusCode();
                 JsonNode reply = parse(response.body());
+                logCall(status, started, attempt, tools.size(), reply);
                 if (status == 200 && reply.isObject()) {
                     return reply;
                 }
@@ -140,6 +154,210 @@ public class AiGateway {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, DOWN, e);
         }
+    }
+
+    /**
+     * ============================================================================
+     * @function: send
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   http.send that tries a connection up to 3 times. Only a connect timeout is retried: nothing
+     *   was sent, so the model cannot be asked twice.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   A flaky network no longer fails the chat on the first try.
+     * ============================================================================
+     */
+    private <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
+            throws IOException, InterruptedException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return http.send(request, handler);
+            } catch (HttpConnectTimeoutException e) {
+                if (attempt >= 3) {
+                    throw e;
+                }
+                log.warn("Gemini connection timed out; attempt {} of 3", attempt + 1);
+            }
+        }
+    }
+
+    /**
+     * ============================================================================
+     * @function: request
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   The POST for either endpoint; 503 if the key is missing or unsendable.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Packs the question for the model.
+     * ============================================================================
+     */
+    private HttpRequest request(URI target, String system, List<JsonNode> history, List<BiltConnector.McpTool> tools) {
+        if (apiKey.isBlank()) {
+            log.warn("Gemini not called: GEMINI_API_KEY is not set");
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "The AI service is not set up: GEMINI_API_KEY is not set.");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", system))));
+        body.put("contents", history);
+        if (!tools.isEmpty()) {
+            body.put("tools", List.of(Map.of("functionDeclarations", tools.stream().map(AiGateway::declaration).toList())));
+        }
+        body.put("generationConfig", thinkingLevel.isBlank() ? Map.of("maxOutputTokens", 16000)
+                : Map.of("maxOutputTokens", 16000, "thinkingConfig", Map.of("thinkingLevel", thinkingLevel)));
+        body.put("store", false);
+        HttpRequest.Builder builder = HttpRequest.newBuilder(target)
+                .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(120))
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+        try {
+            builder.header("x-goog-api-key", apiKey);
+        } catch (IllegalArgumentException e) {
+            // The JDK's message quotes the whole key, so the exception is dropped here.
+            log.warn("Gemini not called: GEMINI_API_KEY has characters that cannot be sent");
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BAD_KEY);
+        }
+        return builder.build();
+    }
+
+    /**
+     * ============================================================================
+     * @function: stream
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Like complete(), over SSE: each piece of answer text goes to onText as it arrives, and the
+     *   chunks are returned joined in complete()'s shape. Retries only before any text; a lost
+     *   connection is 503.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Shows the answer while it is being written.
+     * ============================================================================
+     */
+    public JsonNode stream(String system, List<JsonNode> history, List<BiltConnector.McpTool> tools,
+                           Consumer<String> onText) {
+        HttpRequest request = request(streamUrl, system, history, tools);
+        try {
+            for (int attempt = 0; ; attempt++) {
+                long started = System.nanoTime();
+                HttpResponse<Stream<String>> response = send(request, HttpResponse.BodyHandlers.ofLines());
+                int status = response.statusCode();
+                try (Stream<String> lines = response.body()) {
+                    if (status == 200) {
+                        // Closing the body unblocks a read on a stalled stream
+                        CompletableFuture<Void> finished = new CompletableFuture<>();
+                        finished.orTimeout(streamLimit.toMillis(), TimeUnit.MILLISECONDS).exceptionally(late -> {
+                            lines.close();
+                            return null;
+                        });
+                        JsonNode reply;
+                        try {
+                            reply = join(lines.iterator(), onText);
+                        } finally {
+                            finished.complete(null);
+                        }
+                        logCall(status, started, attempt, tools.size(), reply);
+                        return reply;
+                    }
+                    JsonNode error = parse(lines.collect(Collectors.joining("\n"))).path("error");
+                    log.warn("Gemini request failed: http={} status={} message={}", status,
+                            forLog(error.path("status").asString("-")), forLog(error.path("message").asString("-")));
+                    boolean retryable = status == 429 && !isDailyQuota(error) || status >= 502 && status <= 504;
+                    if (!retryable || attempt >= 2) {
+                        throw failure(status, error);
+                    }
+                }
+                Thread.sleep(1000L << attempt);
+            }
+        } catch (IOException e) {
+            log.warn("Gemini request failed: {}", forLog(e.toString()));
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, DOWN, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, DOWN, e);
+        }
+    }
+
+    /**
+     * ============================================================================
+     * @function: join
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Folds SSE chunks into one reply, keeping every part (thought signatures included).
+     *   A failed read is 503, an error chunk or no usable chunk 502.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Puts the pieces of an answer together.
+     * ============================================================================
+     */
+    private JsonNode join(Iterator<String> lines, Consumer<String> onText) {
+        List<JsonNode> parts = new ArrayList<>();
+        Map<String, Object> candidate = new LinkedHashMap<>();
+        Map<String, Object> reply = new LinkedHashMap<>();
+        while (true) {
+            String line;
+            try {
+                if (!lines.hasNext()) {
+                    break;
+                }
+                line = lines.next();
+            } catch (UncheckedIOException e) {
+                log.warn("Gemini stream broke off: {}", forLog(e.toString()));
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, DOWN, e);
+            }
+            if (!line.startsWith("data:")) {
+                continue;
+            }
+            JsonNode chunk = parse(line.substring(5));
+            if (!chunk.isObject() || chunk.has("error")) {
+                log.warn("Gemini stream failed: {}", forLog(chunk.path("error").path("message").asString("unreadable")));
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "The AI service sent an unreadable reply; try again.");
+            }
+            for (String field : List.of("promptFeedback", "usageMetadata")) {
+                if (chunk.has(field)) {
+                    reply.put(field, chunk.path(field));
+                }
+            }
+            JsonNode first = chunk.path("candidates").path(0);
+            if (first.has("finishReason")) {
+                candidate.put("finishReason", first.path("finishReason").asString(""));
+            }
+            for (JsonNode part : first.path("content").path("parts")) {
+                parts.add(part);
+                if (part.has("text") && !part.path("thought").asBoolean(false)) {
+                    onText.accept(part.path("text").asString(""));
+                }
+            }
+        }
+        candidate.put("content", Map.of("role", "model", "parts", parts));
+        reply.put("candidates", List.of(candidate));
+        return JSON.valueToTree(reply);
+    }
+
+    /**
+     * ============================================================================
+     * @function: logCall
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Counts and times only: never the prompt or the answer.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Shows where chat time goes.
+     * ============================================================================
+     */
+    private void logCall(int status, long started, int attempt, int tools, JsonNode reply) {
+        JsonNode usage = reply.path("usageMetadata");
+        log.info("Gemini call: model={} http={} ms={} attempt={} tools={} promptTokens={} thoughtTokens={} "
+                        + "outputTokens={}", model, status, (System.nanoTime() - started) / 1_000_000, attempt + 1,
+                tools, usage.path("promptTokenCount").asInt(0), usage.path("thoughtsTokenCount").asInt(0),
+                usage.path("candidatesTokenCount").asInt(0));
     }
 
     /**

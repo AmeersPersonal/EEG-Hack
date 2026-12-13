@@ -15,10 +15,12 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import backend.adapters.LavaConnector;
 import backend.gaps.GapLog;
+import backend.sports.SportsStore;
 
 /**
  * ============================================================================
@@ -48,7 +50,25 @@ class BiltApiTest {
             {"options":[{"iata":"BOS","city":"Boston, MA"}]}]}}""";
 
     private final BiltConnector bilt = mock(BiltConnector.class);
-    private final BiltApi api = new BiltApi(bilt, new LavaConnector(), new GapLog());
+    private final BiltApi api = new BiltApi(bilt, sampleEvents(), new GapLog());
+
+    /**
+     * ============================================================================
+     * @function: sampleEvents
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   A LavaConnector whose sports store is unavailable, so it serves the sample events.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Keeps the test on fixed events.
+     * ============================================================================
+     */
+    private static LavaConnector sampleEvents() {
+        return new LavaConnector(mock(SportsStore.class, call -> {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }));
+    }
 
     /**
      * ============================================================================

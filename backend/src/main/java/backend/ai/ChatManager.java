@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -91,7 +93,8 @@ public class ChatManager {
      *   One chat.
      * ============================================================================
      */
-    private record Conversation(List<JsonNode> history, List<BiltConnector.McpTool> tools, boolean biltMissing) {
+    private record Conversation(List<JsonNode> history, List<BiltConnector.McpTool> tools, boolean biltMissing,
+                                ReentrantLock lock) {
     }
 
     private final AiGateway gateway;
@@ -139,18 +142,101 @@ public class ChatManager {
      *   The member says something and gets an answer, even while Bilt is down.
      * ============================================================================
      */
-    public synchronized Reply chat(String conversationId, String message) {
+    public Reply chat(String conversationId, String message) {
+        return chat(conversationId, message, null);
+    }
+
+    /**
+     * ============================================================================
+     * @function: chat
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Same turn; with onText, answer text is passed on as the model writes it (text written
+     *   before a tool call included, so the returned reply is the one to keep). Turns of one
+     *   conversation run one at a time; different conversations run together.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Members do not wait for each other.
+     * ============================================================================
+     */
+    public Reply chat(String conversationId, String message, Consumer<String> onText) {
+        boolean isNew = conversationId == null || conversationId.isBlank();
+        String id = isNew ? UUID.randomUUID().toString() : conversationId;
+        ReentrantLock lock = isNew ? new ReentrantLock() : find(id).lock();
+        lock.lock();
+        try {
+            // Read again: the turn waited for may have added to the history
+            Conversation conversation = isNew
+                    ? new Conversation(new ArrayList<>(), List.of(), true, lock)
+                    : find(id);
+            return turn(conversationId, id, conversation, message, onText);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * ============================================================================
+     * @function: find
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Clears every conversation after a sign-in change, then returns this one or 404.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   One member never sees another's chat.
+     * ============================================================================
+     */
+    private Conversation find(String id) {
+        synchronized (conversations) {
+            sync();
+            Conversation conversation = conversations.get(id);
+            if (conversation == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown conversation; start a new one.");
+            }
+            return conversation;
+        }
+    }
+
+    /**
+     * ============================================================================
+     * @function: sync
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Caller holds the conversations monitor. Returns the current sign-in generation.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Forgets chats from an earlier sign-in.
+     * ============================================================================
+     */
+    private long sync() {
         if (generation != tokens.generation()) {
             generation = tokens.generation();
             conversations.clear();
         }
-        boolean isNew = conversationId == null || conversationId.isBlank();
-        String id = isNew ? UUID.randomUUID().toString() : conversationId;
-        Conversation conversation = isNew
-                ? new Conversation(new ArrayList<>(), List.of(), true)
-                : conversations.get(id);
-        if (conversation == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown conversation; start a new one.");
+        return generation;
+    }
+
+    /**
+     * ============================================================================
+     * @function: turn
+     * @module: ai
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   One turn with its conversation locked. The history is stored only if the sign-in did not
+     *   change while the turn ran.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Answers one message.
+     * ============================================================================
+     */
+    private Reply turn(String conversationId, String id, Conversation conversation, String message,
+                       Consumer<String> onText) {
+        long signIn;
+        synchronized (conversations) {
+            signIn = sync();
         }
         List<BiltConnector.McpTool> tools = conversation.tools();
         boolean biltUnreachable = false;
@@ -158,10 +244,15 @@ public class ChatManager {
             MCPCommunication.Toolbox toolbox = mcp.tools();
             tools = toolbox.tools();
             biltUnreachable = toolbox.biltUnreachable();
-            if (!tokens.signedIn() && generation != tokens.generation()) {
+            if (!tokens.signedIn() && signIn != tokens.generation()) {
                 // The sign-in was rejected just now; this chat never had Bilt data, so it can stay.
-                generation = tokens.generation();
-                conversations.keySet().retainAll(Set.of(id));
+                synchronized (conversations) {
+                    signIn = tokens.generation();
+                    if (generation != signIn) {
+                        generation = signIn;
+                        conversations.keySet().retainAll(Set.of(id));
+                    }
+                }
             }
         }
         String system = biltUnreachable ? SYSTEM + BILT_UNREACHABLE : SYSTEM;
@@ -171,7 +262,8 @@ public class ChatManager {
         Map<String, String> turnCache = new HashMap<>();
 
         for (int call = 0; call < MAX_MODEL_CALLS; call++) {
-            JsonNode response = gateway.complete(system, history, tools);
+            JsonNode response = onText == null ? gateway.complete(system, history, tools)
+                    : gateway.stream(system, history, tools, onText);
             JsonNode candidate = response.path("candidates").path(0);
             String finish = candidate.path("finishReason").asString("");
             if (response.path("promptFeedback").has("blockReason") || BLOCKED.contains(finish)) {
@@ -196,9 +288,13 @@ public class ChatManager {
             }
             history.add(content);
             if (calls.isEmpty()) {
-                conversations.put(id, new Conversation(history, tools, biltUnreachable));
-                if (conversations.size() > MAX_CONVERSATIONS) {
-                    conversations.remove(conversations.keySet().iterator().next());
+                synchronized (conversations) {
+                    if (sync() == signIn) {
+                        conversations.put(id, new Conversation(history, tools, biltUnreachable, conversation.lock()));
+                        if (conversations.size() > MAX_CONVERSATIONS) {
+                            conversations.remove(conversations.keySet().iterator().next());
+                        }
+                    }
                 }
                 return new Reply(id, text.toString());
             }
