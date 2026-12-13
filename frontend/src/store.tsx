@@ -82,6 +82,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveLook(l)
   }
   const busyRef = useRef(false)
+  const flying = useRef(false)
 
   const refreshAuth = () => {
     api.authStatus().then(setSignedIn)
@@ -158,12 +159,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   async function addOffer(offer: Offer) {
     if (!payable(offer.priceCents)) return
-    const item: CartItem = { id: offer.id, name: offer.title, partner: offer.partner, priceCents: offer.priceCents }
-    // The pigeon carries it to the cart; it lands there when it arrives. Meanwhile ask for the next step.
-    setDelivering(true)
-    const delivery = pigeonBus
-      .deliver(() => setCart((c) => (c.some((x) => x.id === item.id) ? c : [...c, item])))
-      .finally(() => setDelivering(false))
+    // The model reuses offer ids ("offer-1") across offers and chats, so identify the item by what it is.
+    const id = JSON.stringify([offer.partner, offer.title, offer.when, offer.where, offer.priceCents])
+    const item: CartItem = { id, name: offer.title, partner: offer.partner, priceCents: offer.priceCents }
+    // Added at once: an animation that is interrupted, paused or replaced must not lose the item.
+    addItem(item)
+    // The pigeon acts out the delivery, one at a time. Meanwhile ask for the next step.
+    let delivery = Promise.resolve()
+    if (!flying.current) {
+      flying.current = true
+      setDelivering(true)
+      delivery = pigeonBus.deliver(() => {}).finally(() => {
+        flying.current = false
+        setDelivering(false)
+      })
+    }
     await Promise.all([delivery, send({ action: 'add', offerTitle: offer.title })])
   }
 

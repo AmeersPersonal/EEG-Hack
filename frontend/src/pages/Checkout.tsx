@@ -10,7 +10,7 @@ import { summarize } from './totals'
 // 'sample' = backend offline; 'demo' = backend up but checkout not configured, so we preview
 // the flow locally (clearly labelled, no session, no money).
 type Mode = 'live' | 'sample' | 'demo'
-type Flow = { session: CheckoutSession; mode: Mode; items: CartItem[]; purchase: Purchase | null }
+type Flow = { session: CheckoutSession; mode: Mode; items: CartItem[]; purchase: Purchase | null; status?: string }
 type Step = 'review' | 'pay' | 'done'
 
 const FLOW_KEY = 'bilt-concierge-checkout'
@@ -28,6 +28,12 @@ function loadFlow(): Flow | null {
   }
 }
 
+/** The checkout still waiting for payment. A finished one is over: the next visit reviews the cart. */
+function openFlow(): Flow | null {
+  const flow = loadFlow()
+  return flow && !FINAL.includes(flow.status ?? 'OPEN') ? flow : null
+}
+
 function saveFlow(flow: Flow | null) {
   try {
     if (flow) sessionStorage.setItem(FLOW_KEY, JSON.stringify(flow))
@@ -38,9 +44,9 @@ function saveFlow(flow: Flow | null) {
 }
 
 export default function Checkout() {
-  const { cart, clearCart, remove } = useStore()
-  const [flow, setFlowState] = useState<Flow | null>(loadFlow)
-  const [status, setStatus] = useState<string>('OPEN')
+  const { cart, remove } = useStore()
+  const [flow, setFlowState] = useState<Flow | null>(openFlow)
+  const [status, setStatus] = useState<string>(flow?.status ?? 'OPEN')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
@@ -71,11 +77,16 @@ export default function Checkout() {
     if (flow && step === 'pay' && new Date(flow.session.expiresAt).getTime() < now) setStatus('EXPIRED')
   }, [flow, step, now])
 
-  // Paid: the order is done, so empty the cart right away (the flow keeps its own copy of the items)
+  // Keep the status with the flow, so leaving the page doesn't turn a paid order back into an open one.
+  useEffect(() => {
+    if (flow) saveFlow({ ...flow, status })
+  }, [flow, status])
+
+  // Paid: take what was paid for out of the cart (anything added since stays)
   // and re-read the points the backend booked for this session.
   useEffect(() => {
     if (status !== 'COMPLETED') return
-    clearCart()
+    flow?.items.forEach((c) => remove(c.id))
     if (flow?.mode === 'live') {
       api.purchase(flow.session.sessionId).then((p) => setFlow({ ...flow, purchase: p }), () => undefined)
     }
@@ -149,6 +160,16 @@ export default function Checkout() {
     setStatus('OPEN')
     setError(null)
     if (!keepCart) navigate('/')
+  }
+
+  // The open session holds the cart as it was; say so if the cart has changed since.
+  const key = (list: CartItem[]) => JSON.stringify(list.map((c) => [c.id, c.priceCents]).sort())
+  const cartChanged = step === 'pay' && flow !== null && key(flow.items) !== key(cart)
+
+  function startOver() {
+    setFlow(null)
+    setStatus('OPEN')
+    setError(null)
   }
 
   const items = flow?.items ?? cart
@@ -227,6 +248,13 @@ export default function Checkout() {
           {step === 'pay' && flow && (
             <>
               <h2>Pay with Bilt {flow.mode !== 'live' && <small className="tag">{flow.mode === 'demo' ? 'demo' : 'sample'}</small>}</h2>
+              {cartChanged && (
+                <div className="notice">
+                  <strong>Your cart changed since this checkout was opened.</strong>
+                  <p className="muted small">This payment still has the earlier items. Close its Bilt tab before starting again.</p>
+                  <button className="ghost" onClick={startOver} disabled={busy}>Check out the current cart</button>
+                </div>
+              )}
               <div className="bilt-frame">
                 <strong>Bilt Checkout</strong>
                 <p className="muted">

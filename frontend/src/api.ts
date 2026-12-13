@@ -198,7 +198,7 @@ const wholeNumbers = (o: Partial<Record<Partner, number>>) =>
  */
 export const createCheckout = (items: Item[], redeemPoints: Partial<Record<Partner, number>> = {}, earn?: Earn) =>
   withFallback<CheckoutSession>(
-    () => request('/checkout/sessions', { method: 'POST', headers: CONCIERGE, body: JSON.stringify({ items: items.map((i) => ({ ...i, amountCents: Math.round(i.amountCents) })), redeemPoints: wholeNumbers(redeemPoints), ...(earn ? { earn } : {}) }) }),
+    () => request('/checkout/sessions', { method: 'POST', headers: CONCIERGE, body: JSON.stringify({ items: items.map((i) => ({ ...i, description: i.description.slice(0, 100), amountCents: Math.round(i.amountCents) })), redeemPoints: wholeNumbers(redeemPoints), ...(earn ? { earn } : {}) }) }),
     () => ({ sessionId: 'sample-session', checkoutUrl: '', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() }),
   )
 

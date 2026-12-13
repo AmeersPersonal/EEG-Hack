@@ -36,6 +36,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   A local request for /api/x is forwarded to /x, so the built frontend works without Vite.
  *   app.public-demo=true (hosted container only, default false) replaces these rules with an
  *   allowlist: the built frontend plus demo endpoints under /api; everything else is 403.
+ *   The public demo also forwards the Game day, games and Trips routes; share mode does not.
  *   app.share.passcode (SHARE_PASSCODE, 20+ characters, default off) lets a non-local request in
  *   through a tunnel: HTTP Basic auth with that passcode, then the same allowlist. A request is
  *   non-local if its Host is not loopback or it carries a tunnel's forwarding header. Sharing
@@ -59,11 +60,19 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
     private static final Pattern LOCAL_ORIGIN =
             Pattern.compile("https?://(localhost|127\\.0\\.0\\.1|\\[::1])(:\\d{1,5})?");
     private static final String WEBHOOK_PATH = "/webhooks/bilt";
-    /** Public demo: no sign-in, MCP, travel or member data. */
+    /** Public demo and share mode: no sign-in, MCP, travel or member data. */
     private static final Pattern PUBLIC_READS = Pattern.compile(
             "/(health|events|gaps|rewards|auth/status|checkout/sessions/[\\w-]+(/rewards)?)");
     private static final Pattern PUBLIC_WRITES = Pattern.compile(
             "/(chat(/stream)?|turns|suggestions|checkout/sessions(/[\\w-]+/simulate-payment)?)");
+    /**
+     * Public demo only, not share mode: the Game day, games and Trips pages. Travel and the game-day
+     * plan spend the connected Bilt account's read-only tools; check-ins change the shared demo data.
+     */
+    private static final Pattern DEMO_PAGE_READS = Pattern.compile(
+            "/(sports/games|demo/members/[\\w-]+/fan|demo/fans/[\\w-]+(/games)?)");
+    private static final Pattern DEMO_PAGE_WRITES = Pattern.compile(
+            "/(travel/flights|travel/events/[\\w-]+/plan|gameday/[\\w-]+/plan|demo/fans/[\\w-]+/checkins)");
     /** Public demo with a presenter passcode: only these need it, and only these can sign in or out. */
     private static final Pattern PRESENTER = Pattern.compile("GET /auth/login|POST /auth/(complete|logout)");
     private static final Pattern FRONTEND = Pattern.compile(
@@ -309,11 +318,13 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
      * [DEV SUMMARY]:
      *   Matches the decoded, normalized servlet path. Serves the frontend files and the webhook;
      *   forwards allowlisted /api/x to /x (the dev server does this rewrite locally); else 403.
+     *   The DEMO_PAGE routes are forwarded only when publicDemo is set, so never in share mode.
      *   Presenter routes need X-Demo-Passcode; they are not rate limited, so that visitors
      *   guessing cannot lock the presenter out of a 20+ character passcode.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   A public demo anyone can open. Only the presenter can connect a Bilt account to it.
+     *   A public demo anyone can open. Only the presenter can connect a Bilt account to it; visitors
+     *   can then search flights and plan game days with it, but cannot book.
      * ============================================================================
      */
     private void publicDemo(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -339,7 +350,10 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
                 return;
             }
             Pattern allowed = read ? PUBLIC_READS : "POST".equals(request.getMethod()) ? PUBLIC_WRITES : null;
-            if (allowed != null && allowed.matcher(target).matches()) {
+            Pattern page = !publicDemo ? null
+                    : read ? DEMO_PAGE_READS : "POST".equals(request.getMethod()) ? DEMO_PAGE_WRITES : null;
+            if (allowed != null && allowed.matcher(target).matches()
+                    || page != null && page.matcher(target).matches()) {
                 request.getRequestDispatcher(target).forward(request, response);
                 return;
             }

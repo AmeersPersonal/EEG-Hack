@@ -22,7 +22,7 @@ import org.springframework.test.util.ReflectionTestUtils;
  *   The public-demo allowlist of LocalOnlyFilter.
  *
  * [CLIENT / PRODUCT SUMMARY]:
- *   Proof that the hosted demo cannot reach a Bilt account.
+ *   Proof that visitors to the hosted demo reach only the pages meant for them.
  * ============================================================================
  */
 class PublicDemoFilterTest {
@@ -49,11 +49,20 @@ class PublicDemoFilterTest {
         assertEquals("/checkout/sessions", send(filter, "POST", "/api/checkout/sessions").getForwardedUrl());
         assertEquals("/chat/stream", send(filter, "POST", "/api/chat/stream").getForwardedUrl());
         assertEquals(200, send(filter, "GET", "/assets/index-a1.js").getStatus());
-        for (String path : new String[] {"/api/auth/login", "/api/mcp/tools", "/api/demo/fans/1", "/auth/login",
+        for (String path : new String[] {"/api/auth/login", "/api/mcp/tools", "/api/demo/fans/1/points", "/auth/login",
                 "/mcp/tools", "/events"}) {
             assertEquals(403, send(filter, "GET", path).getStatus(), path);
         }
-        for (String path : new String[] {"/api/auth/logout", "/api/travel/flights", "/travel/flights"}) {
+        for (String path : new String[] {"/sports/games", "/demo/members/BLT-1003/fan", "/demo/fans/1",
+                "/demo/fans/1/games"}) {
+            assertEquals(path, send(filter, "GET", "/api" + path).getForwardedUrl());
+        }
+        for (String path : new String[] {"/travel/flights", "/travel/events/MOCK-HEAT-1/plan",
+                "/gameday/1/plan", "/demo/fans/1/checkins"}) {
+            assertEquals(path, send(filter, "POST", "/api" + path).getForwardedUrl());
+        }
+        for (String path : new String[] {"/api/auth/logout", "/api/demo/links", "/api/sports/refresh",
+                "/travel/flights"}) {
             assertEquals(403, send(filter, "POST", path).getStatus(), path);
         }
     }
@@ -87,6 +96,8 @@ class PublicDemoFilterTest {
         assertEquals(403, shared(filter, "POST", "/api/auth/logout", good, null).getStatus());
         assertEquals(403, shared(filter, "GET", "/api/auth/login", good, null).getStatus());
         assertEquals(403, shared(filter, "GET", "/mcp/tools", good, null).getStatus());
+        assertEquals(403, shared(filter, "GET", "/api/demo/fans/1", good, null).getStatus());
+        assertEquals(403, shared(filter, "POST", "/api/travel/flights", good, null).getStatus());
 
         MockHttpServletRequest rewritten = new MockHttpServletRequest("GET", "/auth/login");
         rewritten.setServerName("localhost");

@@ -18,10 +18,16 @@ WORKDIR /app
 COPY --from=backend /src/backend/target/*.jar app.jar
 COPY --from=frontend /src/dist static/
 COPY mock-data/ seed/
-# APP_PUBLIC_DEMO blocks Bilt sign-in, MCP and travel. Do not remove it from a public deployment.
+# APP_PUBLIC_DEMO blocks open Bilt sign-in and MCP. Do not remove it from a public deployment.
 # Setting DEMO_PASSCODE (20+ characters) in Vercel lets a presenter connect a Bilt TEST account;
-# every visitor's chat can then read it through the read-only tools in app.share.tools.
+# every visitor's chat, trip search and game-day plan can then read it through the read-only tools
+# in app.share.tools.
+# Game schedules are not in the image (sports.db is gitignored), so each start imports them. NBA games
+# also need BALLDONTLIE_API_KEY set in Vercel; MLB needs no key but has no games in the off-season.
 ENV APP_PUBLIC_DEMO=true \
+    SPORTS_REFRESH_ON_STARTUP=true \
+    SPORTS_REFRESH_RUNS="nba mlb tickets guide food" \
+    SPORTS_DB_PATH=/tmp/sports.db \
     SERVER_ADDRESS=0.0.0.0 \
     SPRING_WEB_RESOURCES_STATIC_LOCATIONS=file:/app/static/ \
     LAVA_DATA_DIR=/tmp/mock-data
