@@ -9,7 +9,9 @@ import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
 import Account from './pages/Account'
 import Activity from './pages/Activity'
-import PigeonStage from './pigeon/PigeonStage'
+import { lazy, Suspense } from 'react'
+
+const PigeonStage = lazy(() => import('./pigeon/PigeonStage'))
 
 const PAGES: Record<Route, () => React.JSX.Element> = {
   '/': Main,
@@ -58,7 +60,7 @@ function Shell() {
         <Page />
       </main>
       <Activity />
-      <PigeonStage outfit={look.outfit} />
+      <Suspense fallback={null}><PigeonStage outfit={look.outfit} /></Suspense>
     </div>
   )
 }

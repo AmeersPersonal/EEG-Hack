@@ -64,3 +64,8 @@ frontend/dist/
 *.tsbuildinfo
 
 .mcp.json
+
+# Local test and Blender output
+frontend/test-results/
+frontend/playwright-report/
+*.blend[0-9]*

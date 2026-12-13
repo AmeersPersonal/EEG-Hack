@@ -2,6 +2,7 @@ import Rich from '../Rich'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from '../router'
 import { dollars, useStore } from '../store'
+import { payable } from '../turns'
 import type { Entry, Field, Offer, Question, Turn } from '../turns'
 
 // The concierge, Muse style: talk to your pigeon like messaging a person. It asks short questions
@@ -128,13 +129,16 @@ function Reply({ question }: { question: Question }) {
   const set = (f: Field, v: string) => setAnswers((a) => ({ ...a, [f.label || f.id]: v }))
   const value = (f: Field) => answers[f.label || f.id] ?? ''
   const ready = Object.values(answers).some((v) => v.trim())
-  const onlyChips = question.fields.length === 1 && question.fields[0].type === 'choice' && (question.fields[0].options?.length ?? 0) > 0
+  const fields: Field[] = Array.isArray(question.fields) && question.fields.length && question.fields.every(f => f?.id)
+    ? question.fields
+    : [{ id: 'answer', label: 'Your answer', type: 'text', placeholder: 'Your answer' }]
+  const onlyChips = fields.length === 1 && fields[0].type === 'choice' && (fields[0].options?.length ?? 0) > 0
 
   return (
     <form className="sheet" onSubmit={(e) => { e.preventDefault(); if (ready) send({ answers }) }}>
-      {question.fields.map((f) => (
+      {fields.map((f) => (
         <div className="field" key={f.id}>
-          {question.fields.length > 1 && <span className="label">{f.label}</span>}
+          {fields.length > 1 && <span className="label">{f.label}</span>}
           {(f.type === 'choice' || f.type === 'multi') && f.options?.length ? (
             <div className="chips" role="group" aria-label={f.label}>
               {f.options.map((o) => {
@@ -184,13 +188,13 @@ function Approval({ offer, outcome, live }: { offer: Offer; outcome: 'added' | '
       {!resolved && <p className="why">{offer.reason}</p>}
       <footer className="approval-foot">
         <p className="price">
-          {offer.priceCents != null ? dollars(offer.priceCents) : <span className="muted">No price in the data yet</span>}
+          {payable(offer.priceCents) ? dollars(offer.priceCents) : <span className="muted">No price in the data yet</span>}
           {offer.pointsCost != null && <span className="pts">{offer.pointsCost.toLocaleString()} {offer.pointsCurrency ?? 'points'}</span>}
         </p>
         {!resolved && live && (
           <div className="actions">
             <button className="ghost small-btn" onClick={() => skipOffer(offer)} disabled={busy}>Not now</button>
-            <button className="small-btn" onClick={() => addOffer(offer)} disabled={busy}>Add to cart</button>
+            <button className="small-btn" onClick={() => addOffer(offer)} disabled={busy || !payable(offer.priceCents)}>Add to cart</button>
           </div>
         )}
       </footer>

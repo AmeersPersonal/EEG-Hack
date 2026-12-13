@@ -82,6 +82,7 @@ export default function Checkout() {
   }, [status])
 
   async function start(demo = false) {
+    if (t.blocked) return
     setBusy(true)
     setError(null)
     const items = [...cart]
@@ -163,6 +164,16 @@ export default function Checkout() {
   }
   const blocked = (['BILT', 'LAVA'] as Partner[]).some((p) => redeemError(p) != null)
   const redeemedCents = (['BILT', 'LAVA'] as Partner[]).reduce((s, p) => s + (redeemError(p) ? 0 : (redeem[p] ?? 0) * CENTS_PER_POINT), 0)
+
+  if (step === 'review' && t.blocked) {
+    return (
+      <section className="card empty">
+        <h2>Some items have no valid price</h2>
+        <p>Remove those items before checking out.</p>
+        <Link className="button" to="/cart">Back to cart</Link>
+      </section>
+    )
+  }
 
   if (step === 'review' && cart.length === 0) {
     return (
