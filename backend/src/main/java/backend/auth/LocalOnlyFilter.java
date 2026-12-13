@@ -33,6 +33,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   session when a public tunnel forwards webhooks, against DNS rebinding and against cross-site
  *   writes. A request with no Origin (curl, server-to-server) passes the Origin check.
  *   A tunnel configured to rewrite Host to localhost would defeat the Host check.
+ *   A local request for /api/x is forwarded to /x, so the built frontend works without Vite.
  *   app.public-demo=true (hosted container only, default false) replaces these rules with an
  *   allowlist: the built frontend plus demo endpoints under /api; everything else is 403.
  *   app.share.passcode (SHARE_PASSCODE, 20+ characters, default off) lets a non-local request in
@@ -96,7 +97,7 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
      * [DEV SUMMARY]:
      *   403 for a non-local request, or a write whose Origin is present and not loopback ("null"
      *   included), unless the URI is exactly the webhook path. With a share passcode set,
-     *   non-local requests go to shared() instead.
+     *   non-local requests go to shared() instead. An allowed local /api/x is forwarded to /x.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Blocks outsiders, including other websites open in the member's browser.
@@ -119,10 +120,12 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
         String origin = request.getHeader("Origin");
         boolean foreignWrite = origin != null && !READ_METHODS.contains(request.getMethod())
                 && !LOCAL_ORIGIN.matcher(origin).matches();
-        if (webhook || (local && !foreignWrite)) {
-            chain.doFilter(request, response);
-        } else {
+        if (!webhook && (!local || foreignWrite)) {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
+        } else if (!webhook && request.getServletPath().startsWith("/api/")) {
+            request.getRequestDispatcher(request.getServletPath().substring(4)).forward(request, response);
+        } else {
+            chain.doFilter(request, response);
         }
     }
 

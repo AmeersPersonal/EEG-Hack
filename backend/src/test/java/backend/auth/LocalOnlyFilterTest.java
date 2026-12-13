@@ -174,6 +174,52 @@ class LocalOnlyFilterTest {
 
     /**
      * ============================================================================
+     * @function: forwardsApiForLocalRequests
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   A local /api/x is forwarded to /x; a foreign-Origin write or foreign Host gets 403.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The app opened on this computer reaches its backend, and outsiders still cannot.
+     * ============================================================================
+     */
+    @Test
+    void forwardsApiForLocalRequests() throws Exception {
+        MockHttpServletResponse read = api("GET", "localhost", null);
+        assertEquals("/auth/status", read.getForwardedUrl());
+        assertEquals("/auth/status", api("POST", "localhost", "http://localhost:8080").getForwardedUrl());
+        assertEquals(403, api("POST", "localhost", "https://evil.example").getStatus());
+        assertEquals(403, api("GET", "tunnel.example", null).getStatus());
+    }
+
+    /**
+     * ============================================================================
+     * @function: api
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Runs one /api/auth/status request through the filter and returns the response.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Test helper.
+     * ============================================================================
+     */
+    private static MockHttpServletResponse api(String method, String host, String origin)
+            throws ServletException, IOException {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, "/api/auth/status");
+        request.setServletPath("/api/auth/status");
+        request.addHeader("Host", host);
+        if (origin != null) {
+            request.addHeader("Origin", origin);
+        }
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new LocalOnlyFilter().doFilter(request, response, new MockFilterChain());
+        return response;
+    }
+
+    /**
+     * ============================================================================
      * @function: status
      * @module: auth
      * ----------------------------------------------------------------------------
