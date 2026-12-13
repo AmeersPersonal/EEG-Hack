@@ -13,5 +13,5 @@ git ls-files -co --exclude-standard -- backend/pom.xml backend/src lava-mock/src
     cp "$file" "$out/$file"
 done
 git archive "${FRONTEND_REF:-origin/integration}" frontend | tar -x -C "$out"
-cp deploy/Dockerfile.vercel "$out/"
+cp Dockerfile.vercel "$out/"
 echo "Build context ready in $out"

@@ -269,7 +269,8 @@ public class GameDayPlanner {
         });
         if (schema.get("required") instanceof List<?> required) {
             for (Object name : required) {
-                if (!args.containsKey(String.valueOf(name))) {
+                // BiltConnector fills in the status line itself
+                if (!args.containsKey(String.valueOf(name)) && !String.valueOf(name).startsWith("status_message")) {
                     return null;
                 }
             }

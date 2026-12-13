@@ -26,6 +26,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -73,6 +74,12 @@ public class AuthController {
      *   Wiring only.
      * ============================================================================
      */
+    @Value("${app.public-demo:false}")
+    private boolean publicDemo;
+
+    @Value("${app.demo.passcode:}")
+    private String demoPasscode = "";
+
     @Autowired
     AuthController(TokenManager tokens,
                    @Value("${bilt.oidc.authorization-endpoint}") URI authorizationEndpoint,
@@ -151,7 +158,65 @@ public class AuthController {
      */
     @GetMapping("/auth/status")
     Map<String, Boolean> status() {
-        return Map.of("signedIn", tokens.signedIn());
+        // presenter: the hosted demo takes a pasted callback address instead of the loopback listener
+        return Map.of("signedIn", tokens.signedIn(), "presenter", publicDemo && demoPasscode.length() >= 20);
+    }
+
+    /**
+     * ============================================================================
+     * @function: complete
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   POST /auth/complete {"url"}. For a hosted server, which Bilt cannot redirect to: takes the
+     *   address the browser landed on, checks its state against the pending sign-in and exchanges
+     *   the code with PKCE. 400 if it does not match; 401/502 from the token exchange.
+     *   LocalOnlyFilter requires the presenter passcode in the public demo.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The presenter connects the demo account by pasting one address.
+     * ============================================================================
+     */
+    @PostMapping("/auth/complete")
+    synchronized Map<String, Boolean> complete(@RequestBody Map<String, String> body) {
+        String url = String.valueOf(body.get("url")).strip();
+        Map<String, String> query;
+        try {
+            query = parseQuery(url.substring(url.indexOf('?') + 1));
+        } catch (IllegalArgumentException badEncoding) {
+            query = Map.of();
+        }
+        if (!pending() || !pendingState.equals(query.get("state")) || !query.containsKey("code")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "That address does not match this sign-in. Open Bilt sign-in again.");
+        }
+        String verifier = pendingVerifier;
+        stopCallbackServer();
+        tokens.exchangeCode(query.get("code"), verifier, redirectUri());
+        return Map.of("signedIn", true);
+    }
+
+    /**
+     * ============================================================================
+     * @function: parseQuery
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Splits and decodes a raw query string; null gives an empty map.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Reads what Bilt sent back.
+     * ============================================================================
+     */
+    private static Map<String, String> parseQuery(String raw) {
+        Map<String, String> query = new HashMap<>();
+        if (raw != null) {
+            for (String pair : raw.split("&")) {
+                String[] parts = pair.split("=", 2);
+                query.put(parts[0], parts.length > 1 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "");
+            }
+        }
+        return query;
     }
 
     /**
@@ -309,14 +374,7 @@ public class AuthController {
      * ============================================================================
      */
     private synchronized void handleCallback(HttpExchange exchange) throws IOException {
-        Map<String, String> query = new HashMap<>();
-        String raw = exchange.getRequestURI().getRawQuery();
-        if (raw != null) {
-            for (String pair : raw.split("&")) {
-                String[] parts = pair.split("=", 2);
-                query.put(parts[0], parts.length > 1 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "");
-            }
-        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         int status = 400;
         String message = "Sign-in failed. Start again at /auth/login.";
         boolean done = false;

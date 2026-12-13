@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -96,6 +97,15 @@ public class BiltConnector {
     private List<McpTool> tools;
     private List<CatalogEntry> catalog;
 
+    @Value("${app.share.passcode:}")
+    private String sharePasscode = "";
+
+    @Value("${app.public-demo:false}")
+    private boolean publicDemo;
+
+    @Value("${app.share.tools:}")
+    private String shareTools = "";
+
     /**
      * ============================================================================
      * @function: BiltConnector
@@ -146,7 +156,8 @@ public class BiltConnector {
      * [DEV SUMMARY]:
      *   Paginated tools/list: every tool Bilt advertises, permitted or not, cached until sign-in
      *   changes. A tool is permitted when its name is a valid model function name and it is
-     *   annotated readOnlyHint=true or listed in bilt.mcp.allowed-tools. Records gap
+     *   annotated readOnlyHint=true or listed in bilt.mcp.allowed-tools. While a share passcode
+     *   is set it must be both readOnlyHint=true and listed in app.share.tools. Records gap
      *   mcp.tools-withheld when any are not. Uses the rate limiter like every other call.
      *
      * [CLIENT / PRODUCT SUMMARY]:
@@ -158,6 +169,8 @@ public class BiltConnector {
         if (catalog != null) {
             return catalog;
         }
+        boolean sharing = publicDemo || !sharePasscode.isBlank();
+        Set<String> shared = Arrays.stream(shareTools.split(",")).map(String::trim).collect(Collectors.toSet());
         List<CatalogEntry> found = new ArrayList<>();
         int hidden = 0;
         String cursor = null;
@@ -167,6 +180,7 @@ public class BiltConnector {
                 String name = tool.path("name").asString("");
                 boolean readOnly = tool.path("annotations").path("readOnlyHint").asBoolean(false);
                 String reason = !name.matches("[a-zA-Z0-9_-]{1,64}") ? "name is not a valid function name"
+                        : sharing && !(readOnly && shared.contains(name)) ? "not shared with visitors (app.share.tools)"
                         : readOnly || allowedTools.contains(name) ? null
                         : "not annotated readOnlyHint=true and not in BILT_MCP_ALLOWED_TOOLS";
                 if (reason != null) {
@@ -204,15 +218,15 @@ public class BiltConnector {
      * ============================================================================
      */
     public synchronized String callTool(String name, Map<String, Object> arguments, Map<String, String> turnCache) {
-        if (listTools().stream().noneMatch(t -> t.name().equals(name))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tool is not permitted: " + name);
-        }
+        McpTool tool = listTools().stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Tool is not permitted: " + name));
         String key = name + " " + JSON.writeValueAsString(new TreeMap<>(arguments));
         String cached = turnCache.get(key);
         if (cached != null) {
             return cached;
         }
-        JsonNode result = rpcInSession("tools/call", Map.of("name", name, "arguments", arguments));
+        JsonNode result = rpcInSession("tools/call",
+                Map.of("name", name, "arguments", withStatus(tool, arguments)));
         StringBuilder text = new StringBuilder();
         for (JsonNode block : result.path("content")) {
             if ("text".equals(block.path("type").asString(""))) {
@@ -228,6 +242,34 @@ public class BiltConnector {
         String output = text.toString().strip();
         turnCache.put(key, output);
         return output;
+    }
+
+    /**
+     * ============================================================================
+     * @function: withStatus
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Bilt's schemas can require status_message(s), a progress line meant for a UI. Adds one when
+     *   the tool requires it and the caller left it out; a list if the schema says array.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Searches don't fail over a missing label.
+     * ============================================================================
+     */
+    private static Map<String, Object> withStatus(McpTool tool, Map<String, Object> arguments) {
+        Map<String, Object> filled = new LinkedHashMap<>(arguments);
+        Map<?, ?> schema = tool.inputSchema() == null ? Map.of() : tool.inputSchema();
+        if (schema.get("required") instanceof List<?> required) {
+            for (String key : new String[] {"status_message", "status_messages"}) {
+                if (required.contains(key)) {
+                    boolean list = schema.get("properties") instanceof Map<?, ?> properties
+                            && properties.get(key) instanceof Map<?, ?> property && "array".equals(property.get("type"));
+                    filled.putIfAbsent(key, list ? List.of("Looking that up") : "Looking that up");
+                }
+            }
+        }
+        return filled;
     }
 
     /**

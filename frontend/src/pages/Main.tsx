@@ -28,7 +28,7 @@ const CATEGORY_ORDER = ['Tickets & events', 'Dining', 'Travel', 'Extras']
 const categoryOf = (o: Offer) => CATEGORIES.find(([, re]) => re.test(`${o.title} ${o.where ?? ''}`))?.[0] ?? 'Extras'
 
 export default function Main() {
-  const { entries, busy, restart, look, online, signedIn, signIn } = useStore()
+  const { entries, busy, restart, look, online, signedIn, signIn, presenter } = useStore()
   const started = entries.length > 0
   const concierge: ConciergeIndex[] = entries.flatMap((e, index) => (e.from === 'concierge' ? [{ turn: e.turn, index }] : []))
   const offers = concierge.filter((c) => c.turn.kind === 'offer' && c.turn.offer)
@@ -80,7 +80,7 @@ export default function Main() {
         </div>
       </div>
 
-      {online && !signedIn && (
+      {online && !signedIn && !presenter && (
         <p className="fineprint center">
           Planning for a sample member (simulated data). <button type="button" className="link" onClick={signIn}>Sign in with Bilt</button> to use your account.
         </p>
@@ -271,7 +271,7 @@ function PlanRow({ offer, outcome, live }: { offer: Offer; outcome: 'added' | 's
         {live && (
           <div className="actions">
             <button type="button" className="ghost small-btn" onClick={() => void skipOffer(offer)} disabled={busy} aria-label={`Skip ${offer.title}`}>Skip</button>
-            <button type="button" className="small-btn" onClick={() => void addOffer(offer)} disabled={busy || !payable(offer.priceCents)} aria-label={`Add ${offer.title}${payable(offer.priceCents) ? `, ${dollars(offer.priceCents)}` : ''}`}>Add</button>
+            <button type="button" className="small-btn" onClick={() => void addOffer(offer)} disabled={busy} aria-label={`Add ${offer.title}${payable(offer.priceCents) ? `, ${dollars(offer.priceCents)}` : ''}`}>Add</button>
           </div>
         )}
         {outcome && <span className="state">{outcome === 'added' ? 'Added to cart' : 'Skipped'}</span>}

@@ -14,6 +14,7 @@ type Store = {
   signedIn: boolean | null
   refreshAuth: () => void
   signIn: () => Promise<void>
+  presenter: boolean
   signInError: string | null
   cart: CartItem[]
   addItem: (item: CartItem) => void
@@ -75,6 +76,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState<boolean | null>(null)
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   const [signInError, setSignInError] = useState<string | null>(null)
+  const [presenter, setPresenter] = useState(false)
+  useEffect(() => {
+    api.presenterMode().then(setPresenter)
+  }, [])
   const [cart, setCart] = useState<CartItem[]>(() => load(localStorage, CART_KEY, []))
   const saved = load(sessionStorage, TALK_KEY, { conversationId: null as string | null, entries: [] as Entry[] })
   const [conversationId, setConversationId] = useState<string | null>(saved.conversationId)
@@ -99,6 +104,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveLook(l)
   }
   const busyRef = useRef(false)
+  const flying = useRef(false)
   const generation = useRef(0)
   const signInTimer = useRef<number | undefined>(undefined)
 
@@ -110,8 +116,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   async function signIn() {
     if (signInTimer.current !== undefined) return // already waiting for Bilt
     setSignInError(null)
-    if (!(await api.login())) {
-      setSignInError("Couldn't start Bilt sign-in. Is the backend running?")
+    const problem = await api.login()
+    if (problem) {
+      setSignInError(problem)
       return
     }
     const until = Date.now() + 3 * 60_000
@@ -192,13 +199,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function addOffer(offer: Offer) {
-    if (busyRef.current || !payable(offer.priceCents)) return
-    const item: CartItem = { id: offer.id, name: offer.title, partner: offer.partner, priceCents: offer.priceCents }
-    // The pigeon carries it to the cart; it lands there when it arrives. Meanwhile ask for the next step.
-    setDelivering(true)
-    const delivery = pigeonBus
-      .deliver(() => setCart((c) => (c.some((x) => x.id === item.id) ? c : [...c, item])))
-      .finally(() => setDelivering(false))
+    if (busyRef.current) return // the plan is still moving; a second tap must not add twice
+    // The model reuses offer ids ("offer-1") across offers and chats, so identify the item by what it is.
+    const id = JSON.stringify([offer.partner, offer.title, offer.when, offer.where, offer.priceCents])
+    const item: CartItem = { id, name: offer.title, partner: offer.partner,
+      ...(payable(offer.priceCents) ? { priceCents: offer.priceCents } : { priceCents: 0, priceMissing: true }) }
+    // Added at once: an animation that is interrupted, paused or replaced must not lose the item.
+    addItem(item)
+    // The pigeon acts out the delivery, one at a time. Meanwhile ask for the next step.
+    let delivery = Promise.resolve()
+    if (!flying.current) {
+      flying.current = true
+      setDelivering(true)
+      delivery = pigeonBus.deliver(() => {}).finally(() => {
+        flying.current = false
+        setDelivering(false)
+      })
+    }
     await Promise.all([delivery, send({ action: 'add', offerTitle: offer.title })])
   }
 
@@ -237,7 +254,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const clearCart = () => setCart([])
 
   return (
-    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, cart, addItem, remove, clearCart, fanId, refreshFan, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, wornSkin, points: { ...pts, total }, tier, previewTier, setPreviewTier, tryOn, setTryOn, activityOpen, setActivityOpen }}>
+    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, presenter, cart, addItem, remove, clearCart, fanId, refreshFan, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, wornSkin, points: { ...pts, total }, tier, previewTier, setPreviewTier, tryOn, setTryOn, activityOpen, setActivityOpen }}>
       {children}
     </Ctx.Provider>
   )
