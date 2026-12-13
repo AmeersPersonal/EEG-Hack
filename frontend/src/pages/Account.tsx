@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
+import { Link } from '../router'
 import { dollars, useStore } from '../store'
+import { SKINS, skinById } from '../pigeon/look'
+import { isUnlocked } from '../pigeon/tiers'
 import type { Accounts, Gap, PartnerEarnings, TeamPoints } from '../types'
-import { OUTFITS, readyOutfits } from '../pigeon/look'
 
 export default function Account() {
   const { online, signedIn, refreshAuth, signIn, signInError, fanId, refreshFan } = useStore()
@@ -25,7 +27,7 @@ export default function Account() {
 
   return (
     <div className="stack">
-    <LookCard />
+    <CustomizeCard />
     {online && <LavaCard fanId={fanId} refreshFan={refreshFan} />}
     <div className="two">
       <section className="card">
@@ -91,39 +93,18 @@ export default function Account() {
   )
 }
 
-/** Name the pigeon and pick its outfit. The live pigeon stands in this card as the preview. */
-function LookCard() {
-  const { look, setLook } = useStore()
-  const [ready, setReady] = useState<Set<string> | null>(null)
-  useEffect(() => {
-    readyOutfits().then(setReady)
-  }, [])
+/** Entry to the Customize page: the member's tier and how many skins it unlocks. */
+function CustomizeCard() {
+  const { look, tier, points, wornSkin } = useStore()
+  const open = SKINS.filter((s) => isUnlocked(s.tier, tier.id)).length
   return (
-    <section className="card look-card">
-      <div className="look-preview" aria-hidden="true"><div id="pigeon-perch" data-size="215" /></div>
-      <div className="stack-sm">
+    <section className="card custom-entry">
+      <div>
         <h2>Your concierge</h2>
-        <label className="field">
-          <span className="label">Name</span>
-          <input value={look.name} maxLength={16} onChange={(e) => setLook({ ...look, name: e.target.value })}
-            onBlur={() => !look.name.trim() && setLook({ ...look, name: 'Coo' })} />
-        </label>
-        <div className="field">
-          <span className="label">Outfit{ready && ready.size < OUTFITS.length ? ` · ${ready.size} of ${OUTFITS.length} ready` : ''}</span>
-          <div className="chips">
-            {OUTFITS.map((o) => {
-              const on = look.outfit === o.id
-              const soon = ready != null && !ready.has(o.id)
-              return (
-                <button key={o.id} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} disabled={soon}
-                  title={soon ? 'Coming soon' : undefined} onClick={() => setLook({ ...look, outfit: o.id })}>
-                  {o.name}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        <p><strong>{look.name}</strong> in {skinById(wornSkin)?.name ?? 'Tuxedo'}</p>
+        <p className="muted small">{tier.name} tier · {points.total.toLocaleString()} points · {open} of {SKINS.length} skins unlocked</p>
       </div>
+      <Link className="button" to="/customize">Customize</Link>
     </section>
   )
 }

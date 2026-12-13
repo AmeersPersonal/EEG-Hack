@@ -65,7 +65,7 @@ export default function Activity() {
           <li><span className="ask" />Add to your cart, only after you tap Add</li>
           <li><span className="no" />Pay. You always confirm on Bilt yourself</li>
         </ul>
-        <Link to="/account" className="link small" onClick={() => setActivityOpen(false)}>Change how {look.name} looks</Link>
+        <Link to="/customize" className="link small" onClick={() => setActivityOpen(false)}>Change how {look.name} looks</Link>
       </aside>
     </>
   )

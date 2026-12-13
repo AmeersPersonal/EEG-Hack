@@ -264,3 +264,38 @@ button.primary { width: 100%; margin-top: 18px; }
 .chatmode .thread { display: flex; flex-direction: column; gap: 12px; }
 .chatmode .composer { position: sticky; bottom: 16px; display: flex; gap: 8px; padding: 8px; background: #fff; border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.12); }
 .chatmode .composer input { flex: 1; border: 0; outline: 0; background: transparent; padding: 8px 12px; font: inherit; }
+
+/* customize: avatar window, tiers, skins */
+.custom { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; align-items: start; padding-top: 28px; }
+.avatar-window { position: sticky; top: 76px; display: grid; gap: 12px; }
+.avatar-window .window { position: relative; height: 340px; border-radius: 28px; overflow: hidden; background: radial-gradient(circle at 50% 62%, #fff, var(--soft) 70%); box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
+.avatar-window .window.tier-silver { background: radial-gradient(circle at 50% 62%, #fff, #e9ecef 72%); }
+.avatar-window .window.tier-gold { background: radial-gradient(circle at 50% 62%, #fffaf0, #f4e6c4 74%); }
+.avatar-window .window.tier-platinum { background: radial-gradient(circle at 50% 62%, #5a5f6b, #15171c 78%); }
+.avatar-window .look-preview { position: absolute; inset: 0; width: auto; height: auto; border-radius: 0; background: none; }
+.avatar-window .look-preview #pigeon-perch { bottom: 26px; }
+.try-note { position: absolute; left: 12px; right: 12px; bottom: 10px; margin: 0; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.78); color: #fff; font-size: 13px; text-align: center; }
+.tier-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: #3b82f6; }
+.tier-dot.tier-silver { background: #9aa0a6; } .tier-dot.tier-gold { background: #d4a017; } .tier-dot.tier-platinum { background: linear-gradient(135deg, #e5e7eb, #4b5563); }
+.tier-head { margin: 0 0 12px; font-size: 16px; }
+.points-total strong { font-size: 24px; letter-spacing: -.02em; }
+.meter { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; margin: 12px 0 8px; }
+.meter span { display: block; height: 100%; border-radius: 999px; background: var(--ink); transition: width .5s cubic-bezier(.2,.8,.2,1); }
+.skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.skin { display: grid; justify-items: center; gap: 4px; padding: 12px 8px; border-radius: 18px; background: var(--soft); border: 2px solid transparent; font: inherit; color: inherit; cursor: pointer; transition: transform .15s, border-color .15s; }
+.skin:hover { transform: translateY(-2px); }
+.skin.on { border-color: var(--ink); background: #fff; }
+.skin.trying { border-color: #d4a017; background: #fff; }
+.skin.locked .swatch { filter: saturate(.55) brightness(.9); }
+.skin .swatch { position: relative; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35), 0 2px 6px rgba(0,0,0,.2); }
+.skin .swatch i { font-style: normal; font-size: 16px; }
+.skin-name { font-weight: 600; font-size: 14px; }
+.custom-entry { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 28px; }
+.custom-entry p { margin: 4px 0 0; }
+@media (max-width: 760px) { .custom { grid-template-columns: 1fr; } .avatar-window { position: static; } }
+
+/* a small perch under the top bar on pages that have no big one */
+.page-perch { display: flex; align-items: flex-end; gap: 6px; max-width: 1040px; margin: 0 auto; padding: 8px 20px 0; }
+.perch-box { position: relative; flex: none; width: 104px; height: 108px; }
+.perch-box #pigeon-perch { bottom: 4px; }
+.perch-say { margin: 0 0 22px; padding: 8px 14px; border-radius: 18px 18px 18px 6px; background: var(--soft); font-weight: 600; font-size: 15px; }

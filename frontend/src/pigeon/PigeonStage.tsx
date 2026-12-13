@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { PigeonEngine } from './engine'
 import { pigeonBus } from './bus'
-import { DEFAULT_LOOK, outfitUrl } from './look'
+import { DEFAULT_LOOK, skinUrl } from './look'
 
 // Full-screen, click-through layer that hosts the 3D pigeon on every page.
 // A page says where the pigeon stands with an element id="pigeon-perch" (its bottom-centre is
@@ -18,7 +18,7 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
   // Swap the outfit texture (same model, same rig, same animations).
   useEffect(() => {
     const engine = engineRef.current
-    if (engine?.loaded) engine.setOutfit(outfit === DEFAULT_LOOK.outfit ? null : outfitUrl(outfit)).catch(() => {})
+    if (engine?.loaded) engine.setOutfit(outfit === DEFAULT_LOOK.outfit ? null : skinUrl(outfit)).catch(() => {})
   }, [outfit])
 
   useEffect(() => {
@@ -72,7 +72,7 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
       .then(() => {
         if (!alive) return
         engineRef.current = engine
-        if (outfitRef.current !== DEFAULT_LOOK.outfit) engine.setOutfit(outfitUrl(outfitRef.current)).catch(() => {})
+        if (outfitRef.current !== DEFAULT_LOOK.outfit) engine.setOutfit(skinUrl(outfitRef.current)).catch(() => {})
         placePerch()
         if (new URLSearchParams(window.location.search).has('film')) {
           // test hook: the page's clock is stepped from outside, one frame at a time
