@@ -71,6 +71,11 @@ class BiltApiTest {
                 .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "no sports data in tests"));
         return store;
     }
+    // Sports data is unavailable here, so the connector serves the sample events
+    private final SportsStore sports = mock(SportsStore.class, call -> {
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+    private final BiltApi api = new BiltApi(bilt, new LavaConnector(sports), new GapLog());
 
     /**
      * ============================================================================

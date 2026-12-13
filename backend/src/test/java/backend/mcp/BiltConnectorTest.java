@@ -20,6 +20,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import tools.jackson.databind.JsonNode;
@@ -108,6 +109,12 @@ class BiltConnectorTest {
             assertEquals(Map.of("readOnlyHint", true), catalog.get(0).annotations());
             assertFalse(catalog.get(1).permitted());
             assertNotNull(catalog.get(1).withheldReason());
+
+            // While sharing, a tool must be read-only and on the share list; a write tool never is.
+            BiltConnector sharing = new BiltConnector(tokens, new GapLog(), URI.create(url + "/mcp"), "redeem");
+            ReflectionTestUtils.setField(sharing, "sharePasscode", "set");
+            ReflectionTestUtils.setField(sharing, "shareTools", "redeem");
+            assertEquals(List.of(), sharing.listTools());
             assertEquals(1, calls.get());
         } finally {
             server.stop(0);
