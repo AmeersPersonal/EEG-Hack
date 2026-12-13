@@ -67,3 +67,9 @@ Turns come from `POST /turns` (backend `turns/`): the AI merges the member's Bil
 - `src/turns.ts`: the `/turns` contract and the shared conversation entries
 - `src/pages/`: one file per page (`Main` = the concierge, `Activity`, `Cart`, `Checkout`, `Account`), plus `totals.ts`
 - `src/index.css`: styles
+
+## Browser regression tests
+
+Run `npm ci`, then `npx playwright install chromium` and `npm test` in this directory.
+To use an existing Chromium executable, set `CHROMIUM_PATH` instead of downloading a browser.
+The suite starts Vite on 127.0.0.1 port 15173, mocks API responses, and checks concierge and checkout behavior without credentials.

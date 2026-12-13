@@ -16,6 +16,11 @@ export type Offer = {
   reason: string
   simulated: boolean
 }
+// Match the per-item limits enforced by Rewards on the server.
+export function payable(cents: number | null): cents is number {
+  return cents !== null && Number.isInteger(cents) && cents >= 1 && cents <= 10_000_000
+}
+
 export type Turn = { conversationId: string; kind: 'question' | 'offer' | 'done'; say: string; question?: Question | null; offer?: Offer | null }
 
 export type TurnInput = {

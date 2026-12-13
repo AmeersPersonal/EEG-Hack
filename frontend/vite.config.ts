@@ -69,6 +69,15 @@ function readDotEnv(file: string): Record<string, string> {
 
 export default defineConfig({
   plugins: [react(), startBackend()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.endsWith("/three/build/three.core.js")) return "three-core"
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

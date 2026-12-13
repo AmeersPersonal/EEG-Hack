@@ -125,6 +125,7 @@ public class TurnManager {
      * @module: turns
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
+     *   Extracts the tool list from the MCP toolbox for new conversations.
      *   Adds the member's message (free text, filled-in answers, or an add/skip) and runs model +
      *   tool calls until the model returns its JSON turn. 404 for an unknown conversation; 502 if the
      *   model gives nothing usable; 503 without GEMINI_API_KEY (from the gateway).
@@ -212,8 +213,15 @@ public class TurnManager {
     }
 
     /**
-     * Lenient: strips code fences and surrounding prose. Anything unparseable becomes a plain
-     * question with one free-text field, so the screen never breaks.
+     * ============================================================================
+     * @function: parse
+     * @module: turns
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Validate model output before sending fields and prices to the browser.
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Keep a text reply available when the concierge sends an incomplete form.
+     * ============================================================================
      */
     Turn parse(String id, String raw) {
         int start = raw.indexOf('{');
@@ -227,6 +235,13 @@ public class TurnManager {
             String say = json.path("say").asString("");
             if (kind.equals("offer") && json.path("offer").isObject()) {
                 Offer offer = JSON.treeToValue(json.path("offer"), Offer.class);
+                JsonNode price = json.path("offer").path("priceCents");
+                if (offer.id() == null || offer.id().isBlank() || offer.title() == null || offer.title().isBlank()
+                        || !("BILT".equals(offer.partner()) || "LAVA".equals(offer.partner()))
+                        || (offer.priceCents() != null && (!price.isIntegralNumber() || offer.priceCents() < 1
+                            || offer.priceCents() > 10_000_000))) {
+                    throw new IllegalArgumentException("Invalid offer");
+                }
                 if (offer.priceCents() == null) {
                     gaps.record("turns.offer-without-price", "turns",
                             "An offer had no price in Bilt or LAVA data, so it can't be charged at checkout.");
@@ -239,10 +254,17 @@ public class TurnManager {
             Question question = json.path("question").isObject()
                     ? JSON.treeToValue(json.path("question"), Question.class)
                     : new Question(say, List.of(new Field("answer", "Your answer", "text", List.of(), null)));
+            if (question.fields() == null || question.fields().isEmpty() || question.fields().stream().anyMatch(f ->
+                    f == null || f.id() == null || f.id().isBlank() || f.type() == null
+                    || !List.of("text", "number", "date", "choice", "multi").contains(f.type())
+                    || (("choice".equals(f.type()) || "multi".equals(f.type()))
+                        && (f.options() == null || f.options().isEmpty()
+                            || f.options().stream().anyMatch(o -> o == null || o.isBlank()))))) {
+                question = new Question(question.prompt(), List.of(new Field("answer", "Your answer", "text", List.of(), null)));
+            }
             return new Turn(id, "question", say, question, null);
         } catch (JacksonException | IllegalArgumentException e) {
-            String text = raw.strip();
-            return new Turn(id, "question", text.length() > 200 ? text.substring(0, 200) + "…" : text,
+            return new Turn(id, "question", "Could you tell me a little more?",
                     new Question("", List.of(new Field("answer", "Your answer", "text", List.of(), null))), null);
         }
     }

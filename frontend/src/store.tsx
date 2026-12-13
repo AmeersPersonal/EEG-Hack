@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import * as api from './api'
 import { pigeonBus } from './pigeon/bus'
 import { loadLook, saveLook, type Look } from './pigeon/look'
-import { describe, type Entry, type Offer, type Turn, type TurnInput } from './turns'
+import { describe, payable, type Entry, type Offer, type Turn, type TurnInput } from './turns'
 import type { CartItem } from './types'
 
 // App-wide state: backend status, Bilt sign-in, cart, and the ONE concierge conversation that the
@@ -151,7 +151,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function addOffer(offer: Offer) {
-    const item: CartItem = { id: offer.id, name: offer.title, partner: offer.partner, priceCents: offer.priceCents ?? 0, priceMissing: offer.priceCents == null }
+    if (!payable(offer.priceCents)) return
+    const item: CartItem = { id: offer.id, name: offer.title, partner: offer.partner, priceCents: offer.priceCents }
     // The pigeon carries it to the cart; it lands there when it arrives. Meanwhile ask for the next step.
     setDelivering(true)
     const delivery = pigeonBus

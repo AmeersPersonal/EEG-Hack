@@ -1,7 +1,11 @@
 package backend.mcp;
 
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -10,11 +14,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -29,6 +28,7 @@ import backend.sports.SportsStore;
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
  *   Both travel flows against a stubbed connector, using the reply shape seen on 2026-12-12.
+ *   Uses a missing sports database so the bundled examples provide destination events.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   Proves prices, points and events are shown correctly.
@@ -50,8 +50,7 @@ class BiltApiTest {
             {"options":[{"iata":"BOS","city":"Boston, MA"}]}]}}""";
 
     private final BiltConnector bilt = mock(BiltConnector.class);
-    private final BiltApi api = new BiltApi(bilt, new LavaConnector(sportsUnavailable()), new GapLog());
-
+    private final BiltApi api = new BiltApi(bilt, new LavaConnector(new backend.sports.SportsStore("target/missing-test.db")), new GapLog());
     /**
      * ============================================================================
      * @function: sportsUnavailable
