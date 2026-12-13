@@ -96,4 +96,40 @@ class RewardsTest {
             assertEquals(untouched, rewards.accounts().get(other));
         }
     }
+
+    /**
+     * ============================================================================
+     * @function: biltMinimumApplies
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   With a 1001-cent Bilt minimum: Bilt points on a 1000-cent Bilt subtotal are 400 and hold
+     *   nothing; at 1001 cents they work; 0 points on a small purchase is fine; LAVA has no minimum.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Bilt Points need a Bilt purchase of at least $10.01; paying without points and LAVA
+     *   points are not affected.
+     * ============================================================================
+     */
+    @Test
+    void biltMinimumApplies() {
+        Rewards rewards = new Rewards(1, 1, 1, 1001);
+        rewards.record("seed", List.of(new Item(Partner.BILT, "Rent", 5000),
+                new Item(Partner.LAVA, "Ticket", 5000)), null);
+        rewards.settle("seed", "COMPLETED");
+
+        ResponseStatusException tooSmall = assertThrows(ResponseStatusException.class,
+                () -> rewards.record("small", List.of(new Item(Partner.BILT, "Coffee", 1000)),
+                        Map.of(Partner.BILT, 10L)));
+        assertEquals(400, tooSmall.getStatusCode().value());
+        assertEquals(new Account(50, 5000), rewards.accounts().get(Partner.BILT));
+
+        rewards.record("noPoints", List.of(new Item(Partner.BILT, "Coffee", 500)), Map.of(Partner.BILT, 0L));
+        rewards.record("atMin", List.of(new Item(Partner.BILT, "Lunch", 1001)), Map.of(Partner.BILT, 10L));
+        assertEquals(new Account(40, 5000), rewards.accounts().get(Partner.BILT));
+
+        rewards.record("lava", List.of(new Item(Partner.LAVA, "Hot dog", 300)), Map.of(Partner.LAVA, 10L));
+        assertEquals(new Account(40, 5000), rewards.accounts().get(Partner.LAVA));
+        assertEquals("$10.01", Rewards.dollars(1001));
+    }
 }
