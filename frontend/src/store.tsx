@@ -15,7 +15,11 @@ type Store = {
   signIn: () => Promise<void>
   signInError: string | null
   cart: CartItem[]
+  addItem: (item: CartItem) => void
   remove: (id: string) => void
+  /** the LAVA fan linked to the member (demo member when signed out); null while loading or when unlinked */
+  fanId: string | null
+  refreshFan: () => void
   clearCart: () => void
   // conversation
   entries: Entry[]
@@ -67,6 +71,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [delivering, setDelivering] = useState(false)
   const [look, setLookState] = useState<Look>(loadLook)
   const [activityOpen, setActivityOpen] = useState(false)
+  const [fanId, setFanId] = useState<string | null>(null)
   const setLook = (l: Look) => {
     setLookState(l)
     saveLook(l)
@@ -100,6 +105,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(() => api.health().then(setOnline), 15000)
     return () => clearInterval(timer)
   }, [])
+
+  // The simulated LAVA profile that goes with the member: used by game day and dining earnings.
+  const refreshFan = () => { api.linkedFan(api.DEMO_MEMBER).then(setFanId) }
+  useEffect(() => {
+    if (online) refreshFan()
+  }, [online])
 
   useEffect(() => save(localStorage, CART_KEY, cart), [cart])
   useEffect(() => save(sessionStorage, TALK_KEY, { conversationId, entries }), [conversationId, entries])
@@ -172,11 +183,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setEntries([])
   }
 
+  const addItem = (item: CartItem) => setCart((c) => (c.some((x) => x.id === item.id) ? c : [...c, item]))
   const remove = (id: string) => setCart((c) => c.filter((x) => x.id !== id))
   const clearCart = () => setCart([])
 
   return (
-    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, cart, remove, clearCart, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, activityOpen, setActivityOpen }}>
+    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, cart, addItem, remove, clearCart, fanId, refreshFan, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, activityOpen, setActivityOpen }}>
       {children}
     </Ctx.Provider>
   )

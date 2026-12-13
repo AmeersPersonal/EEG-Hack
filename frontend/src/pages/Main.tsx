@@ -1,3 +1,4 @@
+import Rich from '../Rich'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from '../router'
 import { dollars, useStore } from '../store'
@@ -80,7 +81,7 @@ function Line({ entry, index, entries }: { entry: Entry; index: number; entries:
       <div className="said">
         {(turn.say || turn.question?.prompt) && (
           <div className="bubble">
-            {turn.say && <p>{turn.say}</p>}
+            {turn.say && <Rich text={turn.say} />}
             {turn.kind === 'question' && turn.question?.prompt && turn.question.prompt !== turn.say && <p className="ask">{turn.question.prompt}</p>}
           </div>
         )}

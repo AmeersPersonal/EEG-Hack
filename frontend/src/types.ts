@@ -33,13 +33,80 @@ export type Item = { partner: Partner; description: string; amountCents: number 
 
 /** backend/checkout/Rewards.Share and Rewards.Purchase */
 export type Share = { subtotalCents: number; pointsRedeemed: number; payableCents: number; pointsEarned: number }
-export type Purchase = { sessionId: string; status: string; shares: Partial<Record<Partner, Share>> }
+export type Purchase = { sessionId: string; status: string; shares: Partial<Record<Partner, Share>>; earn?: Earn | null }
 
 /** priceMissing: the data had no price for this offer (logged as a backend gap); it counts as $0 for now. */
-export type CartItem = { id: string; name: string; partner: Partner; priceCents: number; priceMissing?: boolean }
+export type CartItem = { id: string; name: string; partner: Partner; priceCents: number; priceMissing?: boolean; earn?: Earn }
 
 /** backend/checkout/Rewards.Account, keyed by partner */
 export type Accounts = Partial<Record<Partner, { points: number; paidCents: number }>>
 
 /** backend/gaps/GapLog.Gap */
 export type Gap = { id: string; area: string; description: string; count: number; firstSeen: string }
+
+/** Dining-partner earning tag sent with POST /checkout/sessions (backend/checkout, lava-mock PartnerEarningsService) */
+export type Earn = { lavaFanId: string; diningPartnerId: string; program: Partner }
+
+/** lava-mock envelope: every demo endpoint answers { status, ... } (snake_case, as the mock writes it) */
+export type Envelope = { status: string; [key: string]: unknown }
+
+export type DiningPartner = {
+  partner_id: string
+  name: string
+  cuisine?: string
+  points_multiplier?: number
+  walk_minutes_from_venue?: number
+  venue?: string
+  matched_by?: string
+}
+
+export type EarnOption = { program: Partner; currency: string; points_per_dollar: number; earn: Earn }
+
+export type UpcomingGame = { game_id: string; date: string; venue: string; opponent: string; home: boolean }
+
+/** POST /gameday/{fanId}/plan (backend/gameday). Bilt trouble shows up in restaurants.status, never as an HTTP error. */
+export type GameDayPlan = {
+  lava: {
+    simulated: boolean
+    team: string
+    tier: string
+    venue: string
+    next_home_game: UpcomingGame | null
+    qualifying_offers: { offer_id: string; title: string; description?: string }[]
+    dining_partner: DiningPartner | null
+    bilt_rewards?: { eligible: boolean; reason?: string }
+    earn_options?: EarnOption[]
+    data_notice?: string
+  }
+  dinner_window: { start: string; end: string; zone: string; based_on: string }
+  restaurants: { source: string; simulated: boolean; status: string; needs?: unknown; error?: string; [key: string]: unknown }
+  booking: { performed: boolean; note: string }
+}
+
+/** GET /demo/fans/{id}/partner-earnings */
+export type PartnerEarning = {
+  reference: string
+  partner_id: string
+  program: Partner
+  amount_cents: number
+  points: number
+  status?: string
+  created_at: string
+}
+export type PartnerEarnings = {
+  status: string
+  earnings: PartnerEarning[]
+  total_bilt_points_earned: number
+  total_team_points_earned: number
+  rate_notice?: string
+}
+
+/** GET /demo/fans/{id}/points */
+export type TeamPoints = {
+  status: string
+  currency: string
+  balance: number
+  lifetime_earned: number
+  tier: string
+  next_tier?: { tier: string; points_to_go: number } | null
+}
