@@ -3,6 +3,7 @@ package backend.demo;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -76,6 +77,10 @@ public class DemoData {
                     @Value("${demo.data.dir:}") String directory) {
         this.enabled = enabled;
         this.directory = directory;
+        add("member_summary", "Everything about a demo Bilt member (BLT-1001 to BLT-1004) or LAVA fan "
+                        + "(LVA-2001 to LVA-2004) in one call: linked fan, profile, team points, rewards catalog, "
+                        + "team offers and dining-partner earnings. Use this first instead of the separate lookups.",
+                List.of("demo_id"), a -> s -> memberSummary(s, text(a, "demo_id")));
         add("get_linked_fan", "Which demo LAVA fan a demo Bilt member (BLT-1001 to BLT-1004) has linked.",
                 List.of("bilt_member_id"), a -> s -> s.getLinkedFan(text(a, "bilt_member_id")));
         add("get_fan_profile", "A demo LAVA fan's (LVA-2001 to LVA-2004) tier, seat, check-ins, games and offers.",
@@ -218,6 +223,69 @@ public class DemoData {
         tools.put(PREFIX + name, new ReadTool(new BiltConnector.McpTool(PREFIX + name,
                 "SIMULATED demo data. " + description,
                 Map.of("type", "object", "properties", properties, "required", arguments)), call));
+    }
+
+    /**
+     * ============================================================================
+     * @function: memberSummary
+     * @module: demo
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Runs the read-only lookups for one demo id in a single call: a BLT- id is resolved to its
+     *   linked LVA- fan first. Returns the first error or not_linked envelope unchanged. Otherwise
+     *   status ok, the fan id, and each lookup under its own key, with each part's own data_notice
+     *   dropped (the top-level one covers them). Reads only; nothing is written.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The concierge gets a demo member's whole picture in one step, so it answers seconds sooner.
+     * ============================================================================
+     */
+    static Map<String, Object> memberSummary(LavaService service, String demoId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        String fanId = demoId;
+        if (demoId.toUpperCase(Locale.ROOT).startsWith("BLT")) {
+            Map<String, Object> linked = service.getLinkedFan(demoId);
+            if (!"linked".equals(linked.get("status"))) {
+                return linked;
+            }
+            fanId = String.valueOf(linked.get("lava_fan_id"));
+            out.put("linked_fan", part(linked));
+        }
+        Map<String, Object> profile = service.getFanProfile(fanId);
+        if ("error".equals(profile.get("status"))) {
+            return profile;
+        }
+        out.put("status", "ok");
+        out.put("data_notice", "SIMULATED demo member, fan, points, rewards, offers and earnings.");
+        out.put("lava_fan_id", fanId);
+        out.put("fan_profile", part(profile));
+        out.put("team_points", part(service.teamPoints().getTeamPoints(fanId)));
+        out.put("rewards_catalog", part(service.teamPoints().getRewardsCatalog(fanId)));
+        if (profile.get("team") instanceof String team) {
+            out.put("team_offers", part(service.getTeamOffers(team)));
+        }
+        out.put("partner_earnings", part(service.partnerEarnings().list(fanId)));
+        return out;
+    }
+
+    /**
+     * ============================================================================
+     * @function: part
+     * @module: demo
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Copy of one lookup result without its data_notice; an ok status is dropped, any other
+     *   status (such as error) is kept so the model sees it.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Keeps the combined answer short.
+     * ============================================================================
+     */
+    private static Map<String, Object> part(Map<String, Object> result) {
+        Map<String, Object> copy = new LinkedHashMap<>(result);
+        copy.remove("data_notice");
+        copy.remove("status", "ok");
+        return copy;
     }
 
     /**
