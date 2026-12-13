@@ -34,13 +34,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import backend.ai.ClaudeReplies;
+
 /**
  * ============================================================================
  * @file: ApiTest
  * @module: backend
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   Full application test against a loopback stand-in for Bilt Checkout and the Gemini API.
+ *   Full application test against a loopback stand-in for Bilt Checkout and the Claude API.
  *   No real service is contacted.
  *
  * [CLIENT / PRODUCT SUMMARY]:
@@ -94,8 +96,8 @@ class ApiTest {
         registry.add("bilt.checkout.page-url", () -> url + "/checkout/");
         registry.add("bilt.checkout.webhook-public-key", () -> whpk);
         registry.add("demo.data.dir", ApiTest::seedCopy);
-        registry.add("gemini.api-key", () -> "test-key");
-        registry.add("gemini.base-url", () -> url);
+        registry.add("anthropic.api-key", () -> "test-key");
+        registry.add("anthropic.base-url", () -> url);
     }
 
     /**
@@ -156,7 +158,7 @@ class ApiTest {
      * @module: backend
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Fake token, checkout-session and generateContent responses; records each request.
+     *   Fake token, checkout-session and Claude Messages responses; records each request.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   A pretend Bilt and AI service.
@@ -177,10 +179,8 @@ class ApiTest {
                     + "\"expiresAt\":\"2030-01-01T00:00:00Z\"}}";
         } else if (path.equals("/partner/checkout/v1/checkout-sessions/cs_1")) {
             body = "{\"data\":{\"sessionId\":\"cs_1\",\"status\":\"OPEN\"}}";
-        } else if (path.startsWith("/v1beta/models/")) {
-            body = """
-                    {"candidates":[{"content":{"role":"model","parts":[{"text":"Try the jazz night."}]},
-                     "finishReason":"STOP"}]}""";
+        } else if (path.equals("/v1/messages")) {
+            body = ClaudeReplies.json("end_turn", ClaudeReplies.thinking(), ClaudeReplies.text("Try the jazz night."));
         } else {
             code = 404;
             body = "{}";
@@ -288,7 +288,7 @@ class ApiTest {
                         .content("{\"conversationId\":\"" + id + "\",\"message\":\"Thanks\"}"))
                 .andExpect(status().isOk());
         synchronized (SEEN) {
-            String last = SEEN.stream().filter(s -> s.startsWith("/v1beta/models/")).reduce((a, b) -> b).orElseThrow();
+            String last = SEEN.stream().filter(s -> s.startsWith("/v1/messages")).reduce((a, b) -> b).orElseThrow();
             assertEquals(true, last.contains("Try the jazz night.") && last.contains("SAMPLE DATA"));
         }
     }

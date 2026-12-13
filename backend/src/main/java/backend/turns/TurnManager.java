@@ -17,7 +17,13 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import com.anthropic.models.messages.Message;
+import com.anthropic.models.messages.MessageParam;
+import com.anthropic.models.messages.StopReason;
+import com.anthropic.models.messages.ToolUseBlock;
+
 import backend.ai.AiGateway;
+import backend.ai.GeminiFallback;
 import backend.auth.TokenManager;
 import backend.gaps.GapLog;
 import backend.mcp.BiltConnector;
@@ -29,7 +35,7 @@ import backend.mcp.MCPCommunication;
  * @module: turns
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
- *   Turn-based concierge for the main page. Same Gemini gateway and tools as ChatManager
+ *   Turn-based concierge for the main page. Same Claude gateway and tools as ChatManager
  *   (Bilt MCP when signed in, sim_lava_ mock tools always), but the model must end every turn
  *   with ONE JSON object: a question with answer fields, an offer, or done. Runs the tool loop,
  *   parses the JSON leniently, and keeps its own in-memory conversations (max 50). Never
@@ -89,13 +95,14 @@ public class TurnManager {
     public record Turn(String conversationId, String kind, String say, Question question, Offer offer) {
     }
 
-    private record Conversation(List<JsonNode> history, List<BiltConnector.McpTool> tools) {
+    private record Conversation(List<MessageParam> history, List<BiltConnector.McpTool> tools) {
     }
 
     private final AiGateway gateway;
     private final MCPCommunication mcp;
     private final TokenManager tokens;
     private final GapLog gaps;
+    private final GeminiFallback fallback;
     private final String demoMember;
     private final Map<String, Conversation> conversations = new LinkedHashMap<>();
     private long generation;
@@ -106,18 +113,20 @@ public class TurnManager {
      * @module: turns
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Wires the shared AI gateway, tool layer, sign-in state and gap log.
+     *   Wires the shared AI gateway (Claude), the Gemini backup, tool layer, sign-in state and
+     *   gap log.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Sets up the main-page concierge.
      * ============================================================================
      */
     public TurnManager(AiGateway gateway, MCPCommunication mcp, TokenManager tokens, GapLog gaps,
-                       @Value("${turns.demo-member:BLT-1003}") String demoMember) {
+                       GeminiFallback fallback, @Value("${turns.demo-member:BLT-1003}") String demoMember) {
         this.gateway = gateway;
         this.mcp = mcp;
         this.tokens = tokens;
         this.gaps = gaps;
+        this.fallback = fallback;
         this.demoMember = demoMember;
     }
 
@@ -130,7 +139,9 @@ public class TurnManager {
      *   Extracts the tool list from the MCP toolbox for new conversations.
      *   Adds the member's message (free text, filled-in answers, or an add/skip) and runs model +
      *   tool calls until the model returns its JSON turn. 404 for an unknown conversation; 502 if the
-     *   model gives nothing usable; 503 without GEMINI_API_KEY (from the gateway).
+     *   model gives nothing usable; 503 without ANTHROPIC_API_KEY (from the gateway). If Claude is
+     *   out of service (429/503) or resting after that, Gemini answers the turn. A refusal
+     *   becomes a question asking what else to plan.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Moves the conversation one step: the next question or the next offer.
@@ -147,36 +158,97 @@ public class TurnManager {
         if (conversation == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown conversation; start a new one.");
         }
-        List<JsonNode> history = new ArrayList<>(conversation.history());
+        List<MessageParam> history = new ArrayList<>(conversation.history());
         history.add(userText(isNew, message));
         Map<String, String> turnCache = new HashMap<>();
-        for (int call = 0; call < MAX_MODEL_CALLS; call++) {
-            JsonNode candidate = gateway.complete(SYSTEM, history, conversation.tools()).path("candidates").path(0);
-            JsonNode content = candidate.path("content");
-            List<JsonNode> calls = new ArrayList<>();
-            StringBuilder text = new StringBuilder();
-            for (JsonNode part : content.path("parts")) {
-                if (part.has("functionCall")) {
-                    calls.add(part.path("functionCall"));
-                } else if (!part.path("thought").asBoolean(false)) {
-                    text.append(part.path("text").asString(""));
+        if (!fallback.active()) {
+            try {
+                return claude(id, history, conversation.tools(), turnCache);
+            } catch (ResponseStatusException e) {
+                if (!fallback.takeOver(e)) {
+                    throw e;
                 }
             }
-            if (calls.isEmpty() && text.isEmpty()) {
+        }
+        GeminiFallback.Answer answer = fallback.answer(SYSTEM, history, conversation.tools(), null, turnCache);
+        if (answer.refused()) {
+            return refusal(id);
+        }
+        // Only the final text is kept, so the history stays valid for Claude.
+        history.add(MessageParam.ofAssistant(answer.text()));
+        remember(id, history, conversation.tools());
+        return parse(id, answer.text());
+    }
+
+    /**
+     * ============================================================================
+     * @function: claude
+     * @module: turns
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   The Claude tool loop for one turn (history ends with the member's message). Gateway
+     *   failures are thrown so next() can hand the turn to the Gemini backup.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Claude plans the next step.
+     * ============================================================================
+     */
+    private Turn claude(String id, List<MessageParam> asked, List<BiltConnector.McpTool> tools,
+                        Map<String, String> turnCache) {
+        List<MessageParam> history = new ArrayList<>(asked);
+        for (int call = 0; call < MAX_MODEL_CALLS; call++) {
+            Message response = gateway.complete(SYSTEM, history, tools);
+            StopReason stop = response.stopReason().orElse(null);
+            if (StopReason.REFUSAL.equals(stop)) {
+                return refusal(id);
+            }
+            List<ToolUseBlock> calls = AiGateway.toolCalls(response);
+            String text = AiGateway.text(response);
+            if (calls.isEmpty() && text.isBlank()) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The concierge gave no answer; try again.");
             }
-            history.add(content);
+            history.add(response.toParam());
             if (calls.isEmpty()) {
-                remember(id, history, conversation.tools());
-                return parse(id, text.toString());
+                remember(id, history, tools);
+                return parse(id, text);
             }
-            history.add(JSON.valueToTree(Map.of("role", "user",
-                    "parts", calls.stream().map(use -> runTool(use, turnCache)).toList())));
+            history.add(MessageParam.ofUserOfContentBlockParams(
+                    calls.stream().map(use -> AiGateway.runTool(use, mcp, turnCache)).toList()));
         }
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The concierge took too many steps; try again.");
     }
 
-    private JsonNode userText(boolean first, String message) {
+    /**
+     * ============================================================================
+     * @function: refusal
+     * @module: turns
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   The turn shown when a model declines: a question with one free-text field; not stored.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   A polite no that lets the member ask for something else.
+     * ============================================================================
+     */
+    private static Turn refusal(String id) {
+        return new Turn(id, "question", "Sorry, I can't help with that. What else can I plan for you?",
+                new Question("", List.of(new Field("answer", "Your answer", "text", List.of(), null))), null);
+    }
+
+    /**
+     * ============================================================================
+     * @function: userText
+     * @module: turns
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   The member's message as a Claude user message; the first one also carries today's date
+     *   and whether to plan from the Bilt account or the simulated demo member.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Gives the concierge what it needs to start planning.
+     * ============================================================================
+     */
+    private MessageParam userText(boolean first, String message) {
         StringBuilder text = new StringBuilder(message == null || message.isBlank() ? "Plan something for me." : message);
         if (first) {
             text.append("\n\n<context>\nToday is ").append(LocalDate.now()).append(".\n");
@@ -186,28 +258,23 @@ public class TurnManager {
                             + " (use sim_lava_ tools to find their linked fan and data).");
             text.append("\n</context>");
         }
-        return JSON.valueToTree(Map.of("role", "user", "parts", List.of(Map.of("text", text.toString()))));
+        return MessageParam.ofUser(text.toString());
     }
 
-    private Map<String, Object> runTool(JsonNode use, Map<String, String> turnCache) {
-        String name = use.path("name").asString("");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> input = use.has("args") ? JSON.convertValue(use.path("args"), Map.class) : Map.of();
-        MCPCommunication.Result outcome = mcp.call(name, input, turnCache);
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("source", outcome.source().name());
-        response.put("simulated", outcome.simulated());
-        response.put(outcome.ok() ? "result" : "error", outcome.ok() ? outcome.data() : outcome.error());
-        Map<String, Object> result = new LinkedHashMap<>();
-        if (use.has("id")) {
-            result.put("id", use.path("id").asString());
-        }
-        result.put("name", name);
-        result.put("response", response);
-        return Map.of("functionResponse", result);
-    }
-
-    private void remember(String id, List<JsonNode> history, List<BiltConnector.McpTool> tools) {
+    /**
+     * ============================================================================
+     * @function: remember
+     * @module: turns
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Stores the history (append-only, thinking blocks kept) and its fixed tool list; past 50
+     *   conversations the oldest is dropped.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   The main page remembers where the plan is.
+     * ============================================================================
+     */
+    private void remember(String id, List<MessageParam> history, List<BiltConnector.McpTool> tools) {
         conversations.put(id, new Conversation(history, tools));
         if (conversations.size() > MAX_CONVERSATIONS) {
             conversations.remove(conversations.keySet().iterator().next());

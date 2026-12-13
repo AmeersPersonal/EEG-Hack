@@ -51,6 +51,39 @@ export default function Main() {
   const announce = shown ? [shown.turn.say, shown.turn.question?.prompt, shown.failed].filter(Boolean).join(' ') : ''
 
   return (
+    <div className="home">
+      <section className={`convo ${started ? 'is-talking' : 'is-hero'}`}>
+        {!started ? (
+          <div className="hero">
+            <div className="hero-perch"><div id="pigeon-perch" /></div>
+            <p className="eyebrow">Hi, I'm {look.name} · your Bilt concierge</p>
+            <h1 className="hero-title">What are we planning?</h1>
+            <div className="chips center">
+              {STARTERS.map((s) => <button type="button" key={s} className="chip" onClick={() => send({ message: s })} disabled={busy}>{s}</button>)}
+            </div>
+          </div>
+        ) : (
+          <div className="thread" aria-live="polite">
+            <div className="thread-top">
+              <span className="eyebrow">Today</span>
+              <button className="link" onClick={restart} disabled={busy}>New plan</button>
+            </div>
+            {entries.map((e, i) => <Line key={i} entry={e} index={i} entries={entries} />)}
+            {busy && (
+              <div className="line from-concierge">
+                <Avatar />
+                <p className="bubble typing" role="status" aria-label={`${look.name} is thinking`}><span /><span /><span /></p>
+              </div>
+            )}
+            {last?.from === 'error' && !busy && (
+              <ErrorLine
+                text={last.text.includes('_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : last.text}
+                canRetry={!!last.input || (entries.length === 2 && entries[0].from === 'me')}
+              />
+            )}
+            <div ref={end} className="thread-end" />
+          </div>
+        )}
     <div className={`stage mode-${mode}`}>
       <div className="stage-main">
         {started && <button type="button" className="ghost small-btn newplan" onClick={restart}>New plan</button>}

@@ -29,6 +29,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import com.anthropic.models.messages.Message;
+import com.anthropic.models.messages.MessageParam;
+
 import backend.auth.TokenManager;
 import backend.demo.DemoData;
 import backend.gaps.GapLog;
@@ -85,13 +88,15 @@ class BiltBrokenReplyChatTest {
 
         AiGateway gateway = mock(AiGateway.class);
         when(gateway.complete(anyString(), any(), any())).thenAnswer(call -> {
-            List<JsonNode> history = call.getArgument(1);
-            JsonNode last = history.get(history.size() - 1).path("parts").path(0);
-            if (last.has("functionResponse")) {
-                toolResponses.add(last.path("functionResponse").path("response"));
-                return reply("{\"text\":\"Done.\"}");
+            List<MessageParam> history = call.getArgument(1);
+            var result = history.get(history.size() - 1).user()
+                    .flatMap(user -> user.content().contentBlockParams())
+                    .flatMap(blocks -> blocks.stream().flatMap(block -> block.toolResult().stream()).findFirst());
+            if (result.isPresent()) {
+                toolResponses.add(JSON.readTree(result.get().content().orElseThrow().string().orElseThrow()));
+                return reply(ClaudeReplies.text("Done."), "end_turn");
             }
-            return reply("{\"functionCall\":{\"name\":\"get_points\",\"args\":{}}}");
+            return reply(ClaudeReplies.toolUse("toolu_1", "get_points", "{}"), "tool_use");
         });
         BiltConnector bilt = new BiltConnector(tokens, gaps, URI.create(url + "/mcp"), "");
         chat = new ChatManager(gateway, mock(RagManager.class), tokens,
@@ -197,15 +202,14 @@ class BiltBrokenReplyChatTest {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   A finished model turn holding the given part.
+     *   A model turn holding a thinking block and the given content block.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Test helper.
      * ============================================================================
      */
-    private static JsonNode reply(String part) {
-        return JSON.readTree("{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"role\":\"model\",\"parts\":["
-                + part + "]}}]}");
+    private static Message reply(String block, String stopReason) {
+        return ClaudeReplies.message(stopReason, ClaudeReplies.thinking(), block);
     }
 
     /**

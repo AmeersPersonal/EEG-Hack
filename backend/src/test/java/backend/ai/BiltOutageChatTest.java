@@ -28,6 +28,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import com.anthropic.core.ObjectMappers;
+import com.anthropic.models.messages.MessageParam;
+
 import backend.auth.TokenManager;
 import backend.demo.DemoData;
 import backend.gaps.GapLog;
@@ -51,6 +54,7 @@ class BiltOutageChatTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String NOTE = "temporarily unreachable";
+    private static final String BACK = "Disregard the earlier note";
 
     /**
      * ============================================================================
@@ -58,13 +62,23 @@ class BiltOutageChatTest {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   What one model call was sent: system text, history as JSON, tool names.
+     *   What one model call was sent: system text, each history message as JSON, tool names.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   What the AI was told.
      * ============================================================================
      */
-    private record Turn(String system, JsonNode history, List<String> tools) {
+    private record Turn(String system, List<String> history, List<String> tools) {
+
+        /** The text of the last Bilt note in the history, or "" if there is none. */
+        String lastNote() {
+            for (int i = history.size() - 1; i >= 0; i--) {
+                if (history.get(i).contains("\"role\":\"system\"")) {
+                    return history.get(i);
+                }
+            }
+            return "";
+        }
     }
 
     private final List<Turn> sent = new ArrayList<>();
@@ -101,10 +115,13 @@ class BiltOutageChatTest {
         AiGateway gateway = mock(AiGateway.class);
         when(gateway.complete(anyString(), any(), any())).thenAnswer(call -> {
             List<BiltConnector.McpTool> tools = call.getArgument(2);
-            sent.add(new Turn(call.getArgument(0), JSON.readTree(JSON.writeValueAsString(call.getArgument(1))),
-                    tools.stream().map(BiltConnector.McpTool::name).toList()));
-            return JSON.readTree("""
-                    {"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Hello."}]}}]}""");
+            List<MessageParam> history = call.getArgument(1);
+            List<String> messages = new ArrayList<>();
+            for (MessageParam message : history) {
+                messages.add(ObjectMappers.jsonMapper().writeValueAsString(message));
+            }
+            sent.add(new Turn(call.getArgument(0), messages, tools.stream().map(BiltConnector.McpTool::name).toList()));
+            return ClaudeReplies.answer("Hello.");
         });
         BiltConnector bilt = new BiltConnector(tokens, gaps, URI.create(url + "/mcp"), "");
         chat = new ChatManager(gateway, mock(RagManager.class), tokens,
@@ -134,9 +151,11 @@ class BiltOutageChatTest {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   With MCP answering 500 or 429, turns succeed with demo tools, the outage note and a gap.
-     *   Once MCP is back the same conversation gets the Bilt tools, loses the note, keeps its
-     *   history as an unchanged prefix, and keeps those tools afterwards.
+     *   With MCP answering 500 or 429, turns succeed with demo tools, one outage note (a system
+     *   message in the history) and a gap. Once MCP is back the same conversation gets the Bilt
+     *   tools and a note cancelling the outage; the system text is unchanged; earlier turns keep
+     *   their messages but lose their thinking blocks (they were bound to the old tool list); the
+     *   tools stay afterwards.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   The member keeps chatting through an outage and gets account lookups back automatically.
@@ -159,9 +178,15 @@ class BiltOutageChatTest {
         Turn back = sent.get(2);
         assertTrue(back.tools().contains("get_loyalty_user"), back.tools().toString());
         assertTrue(back.tools().containsAll(sent.get(0).tools()), back.tools().toString());
-        assertFalse(back.system().contains(NOTE));
+        assertEquals(sent.get(0).system(), back.system());
+        assertTrue(back.lastNote().contains(BACK), back.lastNote());
+        assertEquals(1, sent.get(1).history().stream().filter(m -> m.contains(NOTE)).count(), "the note is said once");
+        assertTrue(sent.get(1).history().stream().anyMatch(m -> m.contains("\"type\":\"thinking\"")));
+        assertTrue(back.history().stream().noneMatch(m -> m.contains("\"type\":\"thinking\"")));
         for (int i = 0; i < sent.get(1).history().size(); i++) {
-            assertEquals(sent.get(1).history().get(i), back.history().get(i));
+            if (!sent.get(1).history().get(i).contains("\"role\":\"assistant\"")) {
+                assertEquals(sent.get(1).history().get(i), back.history().get(i));
+            }
         }
 
         mcpStatus = status;
@@ -233,7 +258,7 @@ class BiltOutageChatTest {
 
         ChatManager.Reply second = chat.chat(first.conversationId(), "again");
         assertEquals(first.conversationId(), second.conversationId());
-        assertFalse(sent.get(1).system().contains(NOTE));
+        assertTrue(sent.get(1).lastNote().contains(BACK), sent.get(1).lastNote());
         assertEquals(sent.get(0).history().get(0), sent.get(1).history().get(0));
     }
 
@@ -259,7 +284,8 @@ class BiltOutageChatTest {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Only sim_lava_ tools were offered, and the model was told Bilt is unreachable.
+     *   Only sim_lava_ tools were offered, and the latest note in the history says Bilt is
+     *   unreachable.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   The concierge is honest about what it cannot see.
@@ -268,7 +294,7 @@ class BiltOutageChatTest {
     private static void assertDemoOnly(Turn turn) {
         assertFalse(turn.tools().isEmpty());
         assertTrue(turn.tools().stream().allMatch(t -> t.startsWith("sim_lava_")), turn.tools().toString());
-        assertTrue(turn.system().contains(NOTE), "model must be told Bilt is unreachable");
+        assertTrue(turn.lastNote().contains(NOTE), "model must be told Bilt is unreachable");
     }
 
     /**

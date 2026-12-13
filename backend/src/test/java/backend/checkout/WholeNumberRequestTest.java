@@ -40,7 +40,7 @@ import org.springframework.test.web.servlet.ResultActions;
  *   Automated proof that nobody is charged an amount, or spends points, other than what was sent.
  * ============================================================================
  */
-@SpringBootTest(properties = {"demo.data.enabled=false", "gemini.api-key="})
+@SpringBootTest(properties = {"demo.data.enabled=false", "anthropic.api-key="})
 @AutoConfigureMockMvc
 class WholeNumberRequestTest {
 
