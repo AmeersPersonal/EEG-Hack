@@ -96,6 +96,13 @@ public class TurnManager {
             "simulated": LAVA prices from sim_lava_ tools (price_cents, ticketPrice); always with partner \
             LAVA and "simulated": true. Never convert between Bilt Points and LAVA team points.
 
+            Game trips: sim_lava_find_games lists upcoming games by league (NBA, MLB, NFL, NHL, MLS) and \
+            state, city or team. A full itinerary is offered one item at a time: the game ticket (LAVA, its \
+            ticketPrice), a flight to the game's "city" and back (Bilt travel_flights_search; skip it when the \
+            member lives there, and ask their home airport if unknown), a hotel in that city for the game \
+            night (Bilt travel_hotel_room_rates), and dinner near the venue address (Bilt dining, planned \
+            spend). Use the game's date for every item.
+
             Flow: if you already know enough to plan (what, when, who), go straight to offers. Otherwise \
             ask ONE short question with answer fields you fill in yourself (2-5 tappable options from \
             the data when possible, plus free text only if needed). After an offer is added or skipped, \
