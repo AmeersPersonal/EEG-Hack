@@ -3,7 +3,9 @@ package com.example.lavamock.sports.importer;
 
 import java.nio.file.*;
 import java.sql.*;
+import com.example.lavamock.sports.LavaPrices;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.*;
 import tools.jackson.databind.JsonNode;
 import static com.example.lavamock.sports.importer.SportsImport.JSON;
@@ -61,8 +63,73 @@ final class SportsWriter implements AutoCloseable {
                     day=excluded.day,venue_id=excluded.venue_id,body=excluded.body,observed=excluded.observed
                     """, id, g.get("league").asString(), g.get("date").asString(),
                     g.path("venueId").asString(null), g.toString(), now);
+            ticketPrice(g, now);
         }
         return fixtures.size();
+    }
+
+    /** SIMULATED ticket price per game; a scraped price for the same game is kept. */
+    private void ticketPrice(JsonNode g, long now) throws SQLException {
+        String id = g.get("id").asString();
+        LocalDate day = LocalDate.parse(g.get("date").asString());
+        long cents = LavaPrices.ticketCents(id, g.path("league").asString(""), g.path("venueId").asString(null),
+                day, LocalDate.now(ZoneOffset.UTC));
+        update("""
+                INSERT INTO prices VALUES (?,?,?,?,?,'simulated',NULL,1,?) ON CONFLICT(id) DO UPDATE SET
+                price_cents=excluded.price_cents,observed=excluded.observed WHERE prices.price_source='simulated'
+                """, "ticket:"+id, "ticket", id, g.path("home").asString("")+" tickets", cents, now);
+    }
+
+    /** A price for a venue item (concession, lounge pass). Always SIMULATED. */
+    void itemPrice(String venueId, String kind, String name, long now) throws SQLException {
+        String id = kind+":"+venueId+":"+name;
+        update("INSERT OR REPLACE INTO prices VALUES (?,?,?,?,?,'simulated',NULL,1,?)",
+                id, kind, venueId, name, LavaPrices.itemCents(id, name), now);
+    }
+
+    /**
+     * When no scheduled game falls in [today, end], seeds a few SIMULATED demo NBA games at the
+     * packaged arenas (sample=true, simulated=true) so tickets and prices still show. Returns how
+     * many were written (0 when real games exist).
+     */
+    int demoGames(List<JsonNode> arenas, LocalDate today, LocalDate end, long now) throws SQLException {
+        try (var stmt = db.prepareStatement("""
+                SELECT COUNT(*) FROM games WHERE day BETWEEN ? AND ?
+                AND json_extract(body,'$.status')='scheduled' AND id NOT LIKE 'demo-%'""")) {
+            stmt.setString(1, today.toString());
+            stmt.setString(2, end.toString());
+            try (var rows = stmt.executeQuery()) {
+                if (rows.next() && rows.getInt(1) > 0) return 0;
+            }
+        }
+        String[] opponents = {"Boston Celtics","Orlando Magic","Denver Nuggets","Phoenix Suns","Chicago Bulls","Golden State Warriors"};
+        int count = 0;
+        for (int i = 0; i < arenas.size(); i++) {
+            var arena = arenas.get(i);
+            if (!arena.hasNonNull("team")) continue;
+            for (int k = 0; k < 2; k++) {
+                LocalDate day = today.plusDays(3 + i * 2L + k * 9L);
+                if (day.isAfter(end)) continue;
+                String venueId = arena.get("id").asString();
+                String id = "demo-" + venueId + "-" + day;
+                var game = JSON.createObjectNode().put("id", id).put("league", "NBA")
+                        .put("season", String.valueOf(day.getMonthValue() >= 9 ? day.getYear() : day.getYear() - 1))
+                        .put("home", arena.get("team").asString()).put("away", opponents[(i + k) % opponents.length])
+                        .put("startUtc", day.plusDays(1).atTime(0, 30).toInstant(ZoneOffset.UTC).toString())
+                        .put("date", day.toString()).put("status", "scheduled")
+                        .put("providerStatus", "SIMULATED demo game").put("venueId", venueId)
+                        .put("neutralSite", false).put("venueBasis", "demo")
+                        .put("source", "SIMULATED: LAVA demo seed (no real games in range)")
+                        .put("sample", true).put("simulated", true);
+                update("""
+                        INSERT INTO games VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                        day=excluded.day,venue_id=excluded.venue_id,body=excluded.body,observed=excluded.observed
+                        """, id, "NBA", day.toString(), venueId, game.toString(), now);
+                ticketPrice(game, now);
+                count++;
+            }
+        }
+        return count;
     }
 
     JsonNode lookup(String venueId) throws SQLException {
@@ -77,10 +144,23 @@ final class SportsWriter implements AutoCloseable {
 
     int enrich(String venueId, String kind, JsonNode body, long now) throws SQLException {
         update("INSERT OR REPLACE INTO enrichment VALUES (?,?,?,?)",venueId,kind,body.toString(),now);
+        if (kind.equals("guide")) {
+            for (var item : body.get("items"))
+                if ("concession".equals(item.path("kind").asString("")) && item.hasNonNull("name"))
+                    itemPrice(venueId, "concession", item.get("name").asString(), now);
+            var site = lookup(venueId);
+            itemPrice(venueId, "lounge_pass", site.path("venue").asString(venueId)+" lounge pass", now);
+        }
         return body.get("items").size();
     }
 
     int tickets(String league, LocalDate start, LocalDate end, Map<String,String> links, long now) throws SQLException {
+        return tickets(league, start, end, links, Map.of(), now);
+    }
+
+    /** scraped: team name to a "from $X" price in cents seen on the directory page (best effort). */
+    int tickets(String league, LocalDate start, LocalDate end, Map<String,String> links,
+                Map<String,Long> scraped, long now) throws SQLException {
         int count = 0;
         try (var stmt = db.prepareStatement("SELECT id,body FROM games WHERE league=? AND day BETWEEN ? AND ?")) {
             stmt.setString(1, league);
@@ -99,6 +179,11 @@ final class SportsWriter implements AutoCloseable {
                             "url",link.get(), "scope","team", "saleStatus","unknown",
                             "priceRanges",List.of(), "source",VenuePages.DIRECTORIES.get(league));
                     update("INSERT INTO tickets VALUES (?,?,?,?)","official-"+id,id,JSON.writeValueAsString(ticket),now);
+                    Long from = scraped.entrySet().stream().filter(e -> home.equals(e.getKey())
+                            || home.endsWith(" "+e.getKey())).map(Map.Entry::getValue).findFirst().orElse(null);
+                    if (from != null) update("INSERT OR REPLACE INTO prices VALUES (?,?,?,?,?,'scraped',?,1,?)",
+                            "ticket:"+id, "ticket", id, home+" tickets (from)", from,
+                            VenuePages.DIRECTORIES.get(league), now);
                     count++;
                 } while (rows.next());
             }
