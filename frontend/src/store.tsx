@@ -288,4 +288,5 @@ export function useStore(): Store {
   return store
 }
 
-export const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
+export const dollars = (cents: number) =>
+  `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

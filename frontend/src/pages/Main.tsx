@@ -90,7 +90,7 @@ export default function Main() {
 
       {online && !signedIn && !presenter && (
         <p className="fineprint center">
-          Planning for a sample member<span className="sim-label"> (simulated data)</span>. <button type="button" className="link" onClick={signIn}>Sign in with Bilt</button> to use your account.
+          Planning as a guest member. <button type="button" className="link" onClick={signIn}>Sign in with Bilt</button> to use your account.
         </p>
       )}
       <p className="sr-only" role="status" aria-live="polite">{busy ? `${look.name} is thinking` : announce}</p>
@@ -277,8 +277,7 @@ function PlanRow({ offer, outcome, live }: { offer: Offer; outcome: 'added' | 's
         </div>
         <p className="plan-tags">
           <span className={`partner ${offer.partner.toLowerCase()}`}>{offer.partner}</span>
-          {offer.simulated && <span className="tag sim-label">simulated</span>}
-          {offer.priceSource === 'bilt' && <span className="tag live-label">Live</span>}
+                    {offer.priceSource === 'bilt' && <span className="tag live-label">Live</span>}
         </p>
       </div>
       <div className="plan-side">
@@ -287,7 +286,7 @@ function PlanRow({ offer, outcome, live }: { offer: Offer; outcome: 'added' | 's
           {offer.pointsCost != null && <span className="pts">{offer.pointsCost.toLocaleString()} {offer.pointsCurrency ?? 'points'}</span>}
         </p>
         {payable(offer.priceCents) && offer.priceSource && PRICE_SOURCE_LABEL[offer.priceSource] && (
-          <p className={`muted small price-source ${offer.priceSource}${offer.priceSource === 'simulated' ? ' sim-label' : ''}`}>{PRICE_SOURCE_LABEL[offer.priceSource]}</p>
+          <p className={`muted small price-source ${offer.priceSource}`}>{PRICE_SOURCE_LABEL[offer.priceSource]}</p>
         )}
         {live && (
           <div className="actions">

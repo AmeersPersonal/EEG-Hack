@@ -62,7 +62,7 @@ export default function Account() {
 
         {team && (
           <>
-            <h2 className="spaced">Team points <small className="tag sim-label">simulated</small></h2>
+            <h2 className="spaced">Team points</h2>
             <dl className="meta">
               <div><dt>{team.currency}</dt><dd>{team.balance.toLocaleString()} · {team.tier}</dd></div>
               {team.next_tier && <div><dt>Next tier</dt><dd>{team.next_tier.points_to_go.toLocaleString()} to {team.next_tier.tier}</dd></div>}
@@ -121,7 +121,7 @@ function PresenterSignIn({ signedIn, refreshAuth }: { signedIn: boolean; refresh
 
   return (
     <>
-      <p>{signedIn ? 'Connected to the demo Bilt account. The concierge can read it (read-only).' : 'The demo Bilt account is not connected.'}</p>
+      <p>{signedIn ? 'Connected to Bilt. The concierge can read your account (read-only).' : 'Your Bilt account is not connected.'}</p>
       <label className="field"><span className="label">Presenter passcode</span><input type="password" value={passcode} onChange={(e) => setPasscode(e.target.value)} /></label>
       {signedIn ? (
         <button className="ghost" disabled={!passcode}
@@ -180,7 +180,7 @@ function LavaCard({ fanId, refreshFan }: { fanId: string | null; refreshFan: () 
 
   return (
     <form className="card" onSubmit={(e) => { e.preventDefault(); void link() }}>
-      <h2>Team account <small className="tag sim-label">simulated</small></h2>
+      <h2>Team account</h2>
       {fanId ? <p>Linked to fan <code>{fanId}</code>. Perks, team points and dining earning use this profile.</p>
         : <p className="muted">Not linked yet. Link your Bilt member to a team profile to see perks and earn at dining partners.</p>}
       <div className="row">

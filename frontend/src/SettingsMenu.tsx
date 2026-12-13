@@ -66,9 +66,6 @@ export default function SettingsMenu() {
             options={[{ value: 0, text: 'Normal' }, { value: 1, text: 'Large' }, { value: 2, text: 'Larger' }]} />
           <Segment<boolean> label="Motion" value={settings.reduceMotion} onPick={set('reduceMotion')}
             options={[{ value: false, text: 'Full' }, { value: true, text: 'Reduced', hint: 'No sliding cards, calmer pigeon' }]} />
-          <Segment<boolean> label="Data sources" value={settings.showSources} onPick={set('showSources')}
-            options={[{ value: false, text: 'Hidden' }, { value: true, text: 'Shown', hint: 'Label what is simulated (LAVA demo data) and what is live (Bilt)' }]} />
-          <p className="set-hint">{settings.showSources ? 'Simulated items are labeled. Live Bilt data is always labeled Live.' : 'Only live Bilt data is labeled. Turn on to point out what is simulated.'}</p>
           <Segment<boolean> label="Developer mode" value={settings.devMode} onPick={set('devMode')}
             options={[{ value: false, text: 'Off' }, { value: true, text: 'On', hint: 'Tier preview and member-since date' }]} />
         </div>

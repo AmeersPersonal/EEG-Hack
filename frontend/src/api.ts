@@ -15,7 +15,7 @@ export class BackendError extends Error {}
 /** Plain words for the statuses the backend uses when it sends no reason of its own. */
 function friendly(status: number): string | undefined {
   switch (status) {
-    case 403: return 'The hosted demo does not allow this action.'
+    case 403: return 'This hosted app does not allow this action.'
     case 409: return 'That is not allowed right now (for example, missing consent).'
     case 429: return 'Too many requests. Try again in a moment.'
     case 502: return 'Bilt sent a reply we could not read. Try again.'
@@ -80,7 +80,7 @@ export async function login(): Promise<string | null> {
     const res = await fetch(`${BASE}/auth/login`)
     if (res.status === 403) {
       tab?.close()
-      return "Bilt sign-in is off in this demo. It only works on the computer running the app."
+      return "Bilt sign-in is off on this hosted app. It only works on the computer running the app."
     }
     if (!res.ok) throw new Error(res.statusText)
     const { authorizationUrl } = (await res.json()) as { authorizationUrl: string }
@@ -134,7 +134,7 @@ export const chat = (conversationId: string | null, message: string) =>
     () => request('/chat', { method: 'POST', body: JSON.stringify({ conversationId, message }) }),
     () => ({
       conversationId: conversationId ?? 'sample',
-      reply: `(sample reply, backend not connected) Got it: "${message}". Once /chat is live I'll answer with your Bilt and LAVA data.`,
+      reply: `(offline reply, backend not connected) Got it: "${message}". Once /chat is live I'll answer with your Bilt and LAVA data.`,
     }),
   )
 

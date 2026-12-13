@@ -38,7 +38,7 @@ export default function GameDay() {
     }, () => undefined)
   }, [fanId])
 
-  // Every venue with an upcoming game in the catalog (SIMULATED demo games and any imported ones).
+  // Every venue with an upcoming game in the catalog.
   useEffect(() => {
     api.sportsGames({}).then((g) => setCatalog(g as unknown as CatalogGame[]), () => setCatalog([]))
   }, [])
@@ -112,7 +112,7 @@ export default function GameDay() {
     <div className="stack">
       <section className="card">
         <h2>Plan my game day</h2>
-        <p className="muted small">Perks and dining earn from your team profile<span className="sim-label"> (simulated)</span>, plus real restaurants and open tables from Bilt. Nothing is booked.</p>
+        <p className="muted small">Perks and dining earn from your team profile, plus real restaurants and open tables from Bilt. Nothing is booked.</p>
         <form className="row" onSubmit={(e) => { e.preventDefault(); void run() }}>
           <label className="field grow"><span className="label">Venue</span>
             <input value={venue} list="venues" onChange={(e) => setVenue(e.target.value)} placeholder="Madison Square Garden" maxLength={200} />
@@ -122,7 +122,7 @@ export default function GameDay() {
             <input type="number" min={1} max={20} value={party} onChange={(e) => setParty(Math.min(20, Math.max(1, Number(e.target.value) || 1)))} />
           </label>
           <button type="submit" disabled={busy || !venue.trim()}>{busy ? 'Planning…' : plan ? 'Refresh plan' : 'Plan it'}</button>
-          <button type="button" className="ghost" onClick={checkIn} disabled={busy || !venue.trim()} title="Records a check-in on your team profile (demo data)">I'm here</button>
+          <button type="button" className="ghost" onClick={checkIn} disabled={busy || !venue.trim()} title="Records a check-in on your team profile">I'm here</button>
         </form>
         <p className="muted small">“Plan it” builds the night. “I'm here” checks you in at the venue, which can unlock team perks.</p>
         {here && <p className="small" role="status">{here}</p>}
@@ -145,11 +145,10 @@ export default function GameDay() {
                   <span>{v.name} · {v.city}, {v.state}</span>
                   {seasonTickets && <span className="pass-seat">{fan.seat ?? 'Season ticket'}{fan.pass ? ` · Pass ${fan.pass}` : ''}</span>}
                   {v.next && <span className="small">Next: {v.next.away} @ {v.next.home}, {when(v.next.startUtc ?? v.next.date)}</span>}
-                  {seasonTickets && <span className="pass-note small sim-label">Simulated pass for the demo</span>}
                 </button>
               )
             })}
-            <p className="label">All venues <span className="tag sim-label">simulated demo games</span></p>
+            <p className="label">All venues</p>
             <div className="chips">
               {venues.filter((v) => !v.home).map((v) => (
                 <button key={v.name} type="button" className={`chip team-chip ${venue.toLowerCase() === v.name.toLowerCase() ? 'on' : ''}`}
@@ -173,11 +172,11 @@ export default function GameDay() {
               : game ? null : <p className="muted">No upcoming game at this venue.</p>}
             {game && (
               <div className="game-here">
-                <p><strong>{game.away} @ {game.home}</strong> <small className="tag">{game.league}</small>{game.simulated && <small className="tag sim-label">simulated</small>}<br />
+                <p><strong>{game.away} @ {game.home}</strong> <small className="tag">{game.league}</small><br />
                   <span className="muted">{when(game.startUtc ?? game.date)} · {game.venueName}{game.venueAddress ? `, ${game.venueAddress}` : ''}</span></p>
                 {game.ticketPrice && (
                   <div className="row">
-                    <span className="price">{dollars(game.ticketPrice.price_cents)} <span className="muted small sim-label">Simulated price</span></span>
+                    <span className="price">{dollars(game.ticketPrice.price_cents)}</span>
                     <div className="grow" />
                     {ticketInCart ? <Link className="button" to="/cart">In cart: view</Link>
                       : <button type="button" onClick={addTicket}>Add ticket</button>}
@@ -193,7 +192,6 @@ export default function GameDay() {
                 {plan.lava.qualifying_offers.map((o) => <li key={o.offer_id}><span>{o.title}</span></li>)}
               </ul>
             )}
-            {plan.lava.data_notice && <p className="muted small sim-label">{plan.lava.data_notice}</p>}
           </section>
 
           <section className="card">
@@ -228,11 +226,11 @@ export default function GameDay() {
             ) : <p className="muted">No LAVA dining partner at this venue.</p>}
             {game?.nearbyDining?.length ? (
               <>
-                <h3>Steps from the stadium <small className="tag sim-label">simulated</small></h3>
+                <h3>Steps from the stadium</h3>
                 <ul className="list compact">
                   {game.nearbyDining.map((r) => <NearbyRow key={r.id} spot={r} spendCents={Math.round(spend * 100)} venue={game.venueName ?? venue} />)}
                 </ul>
-                <p className="muted small">Priced at your planned spend.<span className="sim-label"> Fictional spots for the demo; real restaurants and tables come from Bilt below when signed in.</span></p>
+                <p className="muted small">Priced at your planned spend.</p>
                 {!partner && (
                   <label className="field"><span className="label">Planned spend per meal ($)</span>
                     <input type="number" min={1} value={spend} onChange={(e) => setSpend(Math.max(1, Number(e.target.value) || 1))} />

@@ -9,7 +9,7 @@ import { readable } from '../turns'
 
 type Msg = { from: 'me' | 'bot' | 'error'; text: string }
 const KEY = 'bilt-concierge-chatmode'
-const IDEAS = ['What is happening this week?', 'I am demo member BLT-1003. What can I get with my team points?', 'Plan a dinner before a Knicks game']
+const IDEAS = ['What is happening this week?', 'I am member BLT-1003. What can I get with my team points?', 'Plan a dinner before a Knicks game']
 
 function load(): { id: string | null; msgs: Msg[] } {
   try {

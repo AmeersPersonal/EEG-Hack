@@ -122,13 +122,12 @@ function Events() {
           {events.map((e) => (
             <li key={e.id}>
               <div className="grow"><strong>{e.name}</strong><span className="muted">{e.date} · {e.venue}, {e.city}{e.perk ? ` · ${e.perk}` : ''}</span></div>
-              {e.sample && <span className="tag sim-label">sample</span>}
-              <Link className="button ghost" to="/trips" onClick={() => sessionStorage.setItem('bilt-concierge-trip-event', e.id)}>Plan trip</Link>
+                            <Link className="button ghost" to="/trips" onClick={() => sessionStorage.setItem('bilt-concierge-trip-event', e.id)}>Plan trip</Link>
             </li>
           ))}
         </ul>
       )}
-      {!live && <p className="muted small">Backend not answering: showing sample events.</p>}
+      {!live && <p className="muted small">Backend not answering: showing saved events.</p>}
     </section>
   )
 }
@@ -159,12 +158,11 @@ function Picks() {
           {picks.map((s) => (
             <li key={s.id}>
               <div className="grow"><strong>{s.name}</strong><span className="muted"><span className={`partner ${s.partner.toLowerCase()}`}>{s.partner}</span> {s.reason}</span></div>
-              {s.sample && <span className="tag sim-label">sample</span>}
-            </li>
+                          </li>
           ))}
         </ul>
       )}
-      {!live && <p className="muted small">Backend not answering: showing sample picks.</p>}
+      {!live && <p className="muted small">Backend not answering: showing saved picks.</p>}
       <p className="muted small">Ask the concierge on the home page to turn a pick into an offer with a price.</p>
     </section>
   )

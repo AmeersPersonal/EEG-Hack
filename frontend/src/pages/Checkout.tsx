@@ -233,7 +233,7 @@ export default function Checkout() {
                   <strong>Bilt Checkout isn't available right now.</strong>
                   <p>{error}</p>
                   <p className="muted small">Set the staging keys in <code>backend/.env</code> (see <code>.env.example</code>), or preview the flow without Bilt.</p>
-                  <button className="ghost" onClick={() => start(true)}>Preview checkout (demo, no payment)</button>
+                  <button className="ghost" onClick={() => start(true)}>Preview checkout (no payment)</button>
                 </div>
               )}
               <div className="row end">
@@ -245,7 +245,7 @@ export default function Checkout() {
 
           {step === 'pay' && flow && (
             <>
-              <h2>Pay with Bilt {flow.mode !== 'live' && <small className="tag">{flow.mode === 'demo' ? 'demo' : 'sample'}</small>}</h2>
+              <h2>Pay with Bilt {flow.mode !== 'live' && <small className="tag">preview</small>}</h2>
               {cartChanged && (
                 <div className="notice">
                   <strong>Your cart changed since this checkout was opened.</strong>
@@ -259,8 +259,8 @@ export default function Checkout() {
                   {flow.mode === 'live'
                     ? "Bilt's checkout opened in a new tab. Pay there; this page updates by itself."
                     : flow.mode === 'demo'
-                      ? 'Demo only: no Bilt session was created and no money moves.'
-                      : 'Backend offline: this is sample data.'}
+                      ? 'Preview only: no Bilt session was created and no money moves.'
+                      : 'Backend offline: showing a preview.'}
                 </p>
                 {flow.mode === 'live' && flow.session.checkoutUrl && (
                   <a className="button" href={flow.session.checkoutUrl} target="_blank" rel="noopener noreferrer">Open Bilt Checkout ↗</a>
@@ -272,7 +272,7 @@ export default function Checkout() {
                 </dl>
                 <div>
                   <button className="ghost" onClick={simulate} disabled={busy}>
-                    {flow.mode === 'live' ? 'Simulate payment (staging, no webhook yet)' : 'Simulate payment (demo)'}
+                    {flow.mode === 'live' ? 'Confirm payment (staging)' : 'Confirm payment (preview)'}
                   </button>
                 </div>
               </div>
@@ -287,7 +287,7 @@ export default function Checkout() {
             status === 'COMPLETED' ? (
               <div className="done">
                 <h2>You're all set 🎉</h2>
-                <p>Paid {dollars(t.cents)} with Bilt{flow.mode !== 'live' ? ' (demo)' : ''}. You earned <strong className="perk">{points(flow, t.points).toLocaleString()} points</strong>.</p>
+                <p>Paid {dollars(t.cents)} with Bilt{flow.mode !== 'live' ? ' (preview)' : ''}. You earned <strong className="perk">{points(flow, t.points).toLocaleString()} points</strong>.</p>
                 {flow.purchase?.earn && <p className="muted small">Dining earn booked in {flow.purchase.earn.program === 'LAVA' ? 'your team points' : 'Bilt Points'} (see Account).</p>}
                 <ItemList items={items} />
                 <div className="row end"><button onClick={() => finish(false)}>Back to home</button></div>

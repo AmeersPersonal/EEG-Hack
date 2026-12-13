@@ -22,7 +22,7 @@ export type PriceSource = 'bilt' | 'member_spend' | 'simulated'
 export const PRICE_SOURCE_LABEL: Record<PriceSource, string> = {
   bilt: 'Bilt price',
   member_spend: 'Your planned spend',
-  simulated: 'Simulated price',
+  simulated: 'LAVA price',
 }
 // Match the per-item limits enforced by Rewards on the server.
 export function payable(cents: number | null): cents is number {
