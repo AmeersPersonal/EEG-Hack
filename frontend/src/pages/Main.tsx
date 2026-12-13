@@ -5,7 +5,7 @@ import { Link } from '../router'
 import { dollars, useStore } from '../store'
 import { decisionFor, payable, PRICE_SOURCE_LABEL, readable } from '../turns'
 import type { Entry, Field, Offer, Question, Turn } from '../turns'
-import { PHONE, useMedia } from '../useMedia'
+import { PHONE, fitBird, useMedia, useViewportHeight } from '../useMedia'
 
 // The concierge as a dialogue window with an NPC: the pigeon stands in the middle, says one thing at a
 // time, and waits. Your answer sends the old card off the edge of the screen, the pigeon thinks, and the
@@ -45,8 +45,10 @@ export default function Main() {
   }
   const leaving = useLeaving(shown)
   const phone = useMedia(PHONE)
-  const perchSize = phone ? (mode === 'plan' ? 210 : 320) : mode === 'plan' ? 400 : 860
-  const perchPeek = phone ? 0.38 : 0.42
+  const vh = useViewportHeight()
+  const perchSize = phone ? (mode === 'plan' ? 210 : 340) : fitBird(560, vh, mode === 'plan' ? 270 : 150)
+  const tuck = phone && mode !== 'plan'
+  const perchPeek = tuck ? 0.62 : phone ? 0.38 : 0 // waist-up only on phones; desktop shows the whole bird
   const slow = useSlow(busy)
   const announce = shown ? [shown.turn.say, shown.turn.question?.prompt, shown.failed].filter(Boolean).join(' ') : ''
 
@@ -55,11 +57,11 @@ export default function Main() {
       <div className="stage-main">
         {started && <button type="button" className="ghost small-btn newplan" onClick={restart}>New plan</button>}
 
-        <div className="stage-pigeon" key={mode}>
-          {mode === 'plan' && shown && (
+        <div className="stage-pigeon">
+          {mode === 'plan' && shown && phone && (
             <div className="slot-plan pop" key={shown.key}><Dialogue shown={shown} entries={entries} plan /></div>
           )}
-          <Perch size={perchSize} peek={perchPeek} />
+          <Perch size={perchSize} peek={perchPeek} tuck={tuck} />
           {busy && mode === 'plan' && (
             <p className="thinking pop" aria-hidden="true"><span /><span /><span /></p>
           )}
@@ -76,7 +78,13 @@ export default function Main() {
               {busy && slow && <p className="still" role="status">Still working on it…</p>}
             </div>
           )}
-          <Composer />
+          {mode === 'plan' && !phone ? (
+            // His line sits right above the field, so a long one never moves the pigeon or the list.
+            <div className="plan-dock">
+              {shown && <div className="slot-plan dock-bubble pop" key={shown.key}><Dialogue shown={shown} entries={entries} plan /></div>}
+              <Composer />
+            </div>
+          ) : <Composer />}
         </div>
       </div>
 
@@ -147,12 +155,15 @@ function Dialogue({ shown, entries, plan = false, ghost = false }: { shown: Show
       </div>
     )
   }
+  // The longer his line, the smaller it is set, so it stays a short bubble.
+  const len = (turn.say?.length ?? 0) + (turn.question?.prompt?.length ?? 0)
+  const fit = len > 520 ? ' len-xl' : len > 320 ? ' len-l' : len > 180 ? ' len-m' : ''
   return (
-    <div className="dialogue">
+    <div className={`dialogue${fit}`}>
       {turn.kind === 'question' && !plan && <p className="step">Question {entries.slice(0, shown.index + 1).filter((e) => e.from === 'concierge' && e.turn.kind === 'question').length}</p>}
       {turn.say && <div className="say"><Rich text={turn.say} /></div>}
       {turn.kind === 'question' && turn.question?.prompt && turn.question.prompt !== turn.say && <p className="ask">{turn.question.prompt}</p>}
-      {turn.kind === 'question' && turn.question && live && <Reply question={turn.question} />}
+      {turn.kind === 'question' && turn.question && <Reply question={turn.question} locked={!live} />}
       {turn.kind === 'done' && live && !plan && <Done turn={turn} />}
     </div>
   )
@@ -169,8 +180,10 @@ function HelloChips() {
 
 /* ---------------- the question's answer sheet ---------------- */
 
-function Reply({ question }: { question: Question }) {
-  const { send, busy } = useStore()
+/** `locked` keeps the answer sheet on screen (so the card never shrinks) but makes it inert once it has been answered or while it is leaving. */
+function Reply({ question, locked = false }: { question: Question; locked?: boolean }) {
+  const { send, busy: working } = useStore()
+  const busy = working || locked
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const set = (f: Field, v: string) => setAnswers((a) => ({ ...a, [f.label || f.id]: v }))
   const value = (f: Field) => answers[f.label || f.id] ?? ''
@@ -194,7 +207,7 @@ function Reply({ question }: { question: Question }) {
                 return (
                   <button type="button" key={o} className={`chip ${picked ? 'on' : ''}`} aria-pressed={picked} disabled={busy}
                     onClick={() => {
-                      if (onlyChips) return void send({ answers: { [f.label || f.id]: o } }) // one tap answers
+                      if (onlyChips) { set(f, o); return void send({ answers: { [f.label || f.id]: o } }) } // one tap answers
                       if (f.type === 'multi') {
                         const cur = value(f) ? value(f).split(', ') : []
                         set(f, (picked ? cur.filter((x) => x !== o) : [...cur, o]).join(', '))
@@ -228,7 +241,7 @@ function Plan({ concierge, entries }: { concierge: ConciergeIndex[]; entries: En
   const done = concierge[concierge.length - 1]?.turn.kind === 'done'
 
   return (
-    <section className="plan" aria-label="Your plan">
+    <section className="plan pop" aria-label="Your plan">
       <header className="plan-head">
         <h2>Your plan</h2>
         <p className="muted">{added.length ? `${added.length} added · ${dollars(total)}` : 'Nothing added yet. You decide each line.'}</p>
@@ -256,8 +269,12 @@ function PlanRow({ offer, outcome, live }: { offer: Offer; outcome: 'added' | 's
       <div className="plan-body">
         <h4>{offer.title}</h4>
         {meta && <p className="meta">{meta}</p>}
-        {!outcome && offer.perk && <p className="perkline">{offer.perk}</p>}
-        {!outcome && <p className="why">{offer.reason}</p>}
+        <div className={`plan-more ${outcome ? 'shut' : ''}`} aria-hidden={outcome ? true : undefined}>
+          <div>
+            {offer.perk && <p className="perkline">{offer.perk}</p>}
+            <p className="why">{offer.reason}</p>
+          </div>
+        </div>
         <p className="plan-tags">
           <span className={`partner ${offer.partner.toLowerCase()}`}>{offer.partner}</span>
           {offer.simulated && <span className="tag">simulated</span>}
@@ -291,7 +308,8 @@ function Done({ turn, cartCount }: { turn: Turn; cartCount?: number }) {
     <div className="sheet done">
       <p className="muted">{count ? `${count} in your cart. Nothing is charged until you check out.` : turn.say ? 'Nothing in your cart yet.' : ''}</p>
       <div className="actions">
-        {count > 0 && <Link className="button small-btn" to="/cart">Review cart</Link>}
+        {count > 0 && <Link className="button ghost small-btn" to="/cart">Review cart</Link>}
+        {count > 0 && <Link className="button small-btn" to="/checkout">Go to checkout</Link>}
       </div>
     </div>
   )

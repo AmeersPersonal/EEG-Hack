@@ -3,13 +3,12 @@ import * as api from '../api'
 import { Link } from '../router'
 import { dollars, useStore } from '../store'
 import { SKINS, skinById } from '../pigeon/look'
-import { isUnlocked } from '../pigeon/tiers'
-import type { Accounts, Gap, PartnerEarnings, TeamPoints } from '../types'
+import { formatAge, isUnlocked } from '../pigeon/tiers'
+import type { Accounts, PartnerEarnings, TeamPoints } from '../types'
 
 export default function Account() {
   const { online, signedIn, refreshAuth, signIn, signInError, presenter, fanId, refreshFan } = useStore()
   const [accounts, setAccounts] = useState<Accounts | null>(null)
-  const [gaps, setGaps] = useState<Gap[] | null>(null)
   const [team, setTeam] = useState<TeamPoints | null>(null)
   const [earned, setEarned] = useState<PartnerEarnings | null>(null)
 
@@ -17,7 +16,7 @@ export default function Account() {
   useEffect(() => {
     if (!online) return
     let stale = false
-    Promise.all([api.rewards(), api.gaps()]).then(([a, g]) => { if (!stale) { setAccounts(a); setGaps(g); setLoadFailed(false) } }, () => { if (!stale) setLoadFailed(true) })
+    api.rewards().then((a) => { if (!stale) { setAccounts(a); setLoadFailed(false) } }, () => { if (!stale) setLoadFailed(true) })
     return () => { stale = true }
   }, [online])
 
@@ -52,7 +51,7 @@ export default function Account() {
         )}
 
         <h2 className="spaced">Points from this app</h2>
-        {!accounts ? <p className="muted">{online ? 'Loading…' : 'Backend offline.'}</p> : (
+        {!accounts ? loadFailed ? <p className="error small">Couldn't load. Reload the page to try again.</p> : <p className="muted">{online ? 'Loading…' : 'Backend offline.'}</p> : (
           <dl className="meta">
             {Object.entries(accounts).map(([p, a]) => (
               <div key={p}><dt>{p}</dt><dd>{a!.points.toLocaleString()} pts · {dollars(a!.paidCents)} paid</dd></div>
@@ -81,19 +80,6 @@ export default function Account() {
           </>
         )}
       </section>
-
-      <details className="card dev-notes">
-        <summary><h2>Developer notes: what Bilt's APIs couldn't do yet</h2></summary>
-        <p className="muted small">Logged automatically by the backend: our product roadmap for the judges.</p>
-        {loadFailed ? <p className="error small">Couldn't load. Reload the page to try again.</p>
-          : !gaps ? <p className="muted">{online === false ? 'Backend offline.' : 'Loading…'}</p> : gaps.length === 0 ? <p className="muted">Nothing logged yet.</p> : (
-          <ul className="list">
-            {gaps.map((g) => (
-              <li key={g.id}><div className="grow"><strong>{g.description}</strong><span className="muted">{g.area} · seen {g.count}×</span></div></li>
-            ))}
-          </ul>
-        )}
-      </details>
     </div>
     </div>
   )
@@ -155,14 +141,14 @@ function PresenterSignIn({ signedIn, refreshAuth }: { signedIn: boolean; refresh
 
 /** Entry to the Customize page: the member's tier and how many skins it unlocks. */
 function CustomizeCard() {
-  const { look, tier, points, wornSkin } = useStore()
+  const { look, tier, memberDays, wornSkin } = useStore()
   const open = SKINS.filter((s) => isUnlocked(s.tier, tier.id)).length
   return (
     <section className="card custom-entry">
       <div>
         <h2>Your concierge</h2>
         <p><strong>{look.name}</strong> in {skinById(wornSkin)?.name ?? 'Tuxedo'}</p>
-        <p className="muted small">{tier.name} tier · {points.total.toLocaleString()} points · {open} of {SKINS.length} skins unlocked</p>
+        <p className="muted small">{tier.name} tier · member for {formatAge(memberDays)} · {open} of {SKINS.length} skins unlocked</p>
       </div>
       <Link className="button" to="/customize">Customize</Link>
     </section>

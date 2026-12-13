@@ -66,6 +66,8 @@ export default function SettingsMenu() {
             options={[{ value: 0, text: 'Normal' }, { value: 1, text: 'Large' }, { value: 2, text: 'Larger' }]} />
           <Segment<boolean> label="Motion" value={settings.reduceMotion} onPick={set('reduceMotion')}
             options={[{ value: false, text: 'Full' }, { value: true, text: 'Reduced', hint: 'No sliding cards, calmer pigeon' }]} />
+          <Segment<boolean> label="Developer mode" value={settings.devMode} onPick={set('devMode')}
+            options={[{ value: false, text: 'Off' }, { value: true, text: 'On', hint: 'Tier preview and member-since date' }]} />
         </div>
       )}
       <button type="button" ref={gear} className="settings-btn" aria-expanded={open} aria-label="Settings" title="Settings" onClick={() => setOpen((o) => !o)}>

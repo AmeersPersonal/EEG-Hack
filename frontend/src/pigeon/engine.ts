@@ -81,6 +81,8 @@ export class PigeonEngine {
     this.scene.add(this.parcel)
     window.addEventListener('pointermove', this.onPointer)
     window.addEventListener('keydown', this.onKey)
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost)
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored)
   }
 
   /**
@@ -91,11 +93,25 @@ export class PigeonEngine {
    * - Fill: a weak cool lavender from the right, so the shadow side stays readable but stays a shadow.
    * - Dim warm sky/ground bounce and studio reflections; AgX tone mapping like Blender.
    */
-  private setupLights() {
+  private buildEnvironment() {
     const pmrem = new THREE.PMREMGenerator(this.renderer)
+    this.scene.environment?.dispose()
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
     this.scene.environmentIntensity = 0.13
     pmrem.dispose()
+  }
+
+  /** The browser can take the GPU away from an idle tab. Hide the canvas and stop drawing, then rebuild when it is given back. */
+  private lost = false
+  private onContextLost = (e: Event) => { e.preventDefault(); this.lost = true; this.canvas.style.visibility = 'hidden' }
+  private onContextRestored = () => {
+    try { this.buildEnvironment() } catch { /* the bird still draws without reflections */ }
+    this.lost = false
+    this.canvas.style.visibility = ''
+  }
+
+  private setupLights() {
+    this.buildEnvironment()
 
     this.key = new THREE.DirectionalLight(0xffd6b0, 4.0)
     this.key.castShadow = true
@@ -244,10 +260,14 @@ export class PigeonEngine {
     cancelAnimationFrame(this.raf)
     window.removeEventListener('pointermove', this.onPointer)
     window.removeEventListener('keydown', this.onKey)
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost)
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored)
     this.renderer.dispose()
+    this.renderer.forceContextLoss()
   }
 
   resize(w: number, h: number) {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)) // zooming changes it
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
@@ -402,6 +422,7 @@ export class PigeonEngine {
       const keep = Math.max(0, Math.min(h, this.clipY as number))
       this.renderer.setScissor(0, h - keep, this.canvas.clientWidth, keep)
     }
+    if (this.lost) return
     try {
       this.renderer.render(this.scene, this.camera)
     } finally {
