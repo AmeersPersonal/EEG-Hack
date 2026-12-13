@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -61,6 +62,7 @@ class BiltConnectorTest {
     @Test
     void exposesOnlyReadOnlyToolsAndCachesCalls() throws IOException {
         AtomicInteger calls = new AtomicInteger();
+        AtomicReference<String> sent = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/token", exchange -> reply(exchange, "application/json",
                 "{\"access_token\":\"t\",\"refresh_token\":\"r\",\"expires_in\":900}"));
@@ -72,8 +74,11 @@ class BiltConnectorTest {
                 exchange.close();
                 return;
             }
+            if (method.equals("tools/call")) {
+                sent.set(request.path("params").path("arguments").toString());
+            }
             String result = switch (method) {
-                case "tools/list" -> "{\"tools\":[{\"name\":\"get_points\",\"inputSchema\":{\"type\":\"object\"},"
+                case "tools/list" -> "{\"tools\":[{\"name\":\"get_points\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"status_message\"]},"
                         + "\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"redeem\",\"inputSchema\":{}}]}";
                 case "tools/call" -> {
                     calls.incrementAndGet();
@@ -100,6 +105,8 @@ class BiltConnectorTest {
             assertEquals("1200 points", bilt.callTool("get_points", Map.of(), turnCache));
             assertEquals("1200 points", bilt.callTool("get_points", Map.of(), turnCache));
             assertEquals(1, calls.get());
+            // A required status line is added for the caller.
+            assertEquals("{\"status_message\":\"Looking that up\"}", sent.get());
             assertThrows(ResponseStatusException.class, () -> bilt.callTool("redeem", Map.of(), turnCache));
 
             // The debug catalog shows both tools: the write tool is withheld with a reason.

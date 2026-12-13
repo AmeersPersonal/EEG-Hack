@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -217,15 +218,15 @@ public class BiltConnector {
      * ============================================================================
      */
     public synchronized String callTool(String name, Map<String, Object> arguments, Map<String, String> turnCache) {
-        if (listTools().stream().noneMatch(t -> t.name().equals(name))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tool is not permitted: " + name);
-        }
+        McpTool tool = listTools().stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Tool is not permitted: " + name));
         String key = name + " " + JSON.writeValueAsString(new TreeMap<>(arguments));
         String cached = turnCache.get(key);
         if (cached != null) {
             return cached;
         }
-        JsonNode result = rpcInSession("tools/call", Map.of("name", name, "arguments", arguments));
+        JsonNode result = rpcInSession("tools/call",
+                Map.of("name", name, "arguments", withStatus(tool, arguments)));
         StringBuilder text = new StringBuilder();
         for (JsonNode block : result.path("content")) {
             if ("text".equals(block.path("type").asString(""))) {
@@ -241,6 +242,34 @@ public class BiltConnector {
         String output = text.toString().strip();
         turnCache.put(key, output);
         return output;
+    }
+
+    /**
+     * ============================================================================
+     * @function: withStatus
+     * @module: mcp
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Bilt's schemas can require status_message(s), a progress line meant for a UI. Adds one when
+     *   the tool requires it and the caller left it out; a list if the schema says array.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Searches don't fail over a missing label.
+     * ============================================================================
+     */
+    private static Map<String, Object> withStatus(McpTool tool, Map<String, Object> arguments) {
+        Map<String, Object> filled = new LinkedHashMap<>(arguments);
+        Map<?, ?> schema = tool.inputSchema() == null ? Map.of() : tool.inputSchema();
+        if (schema.get("required") instanceof List<?> required) {
+            for (String key : new String[] {"status_message", "status_messages"}) {
+                if (required.contains(key)) {
+                    boolean list = schema.get("properties") instanceof Map<?, ?> properties
+                            && properties.get(key) instanceof Map<?, ?> property && "array".equals(property.get("type"));
+                    filled.putIfAbsent(key, list ? List.of("Looking that up") : "Looking that up");
+                }
+            }
+        }
+        return filled;
     }
 
     /**
