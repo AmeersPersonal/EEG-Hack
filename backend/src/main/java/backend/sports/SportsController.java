@@ -23,6 +23,7 @@ import java.util.*;
 public class SportsController {
     private final SportsStore store;
     private final DemoData demo;
+    private final SportsRefresher refresher;
 
     /**
      * ============================================================================
@@ -36,9 +37,50 @@ public class SportsController {
      *   Keeps member data separate from public games.
      * ============================================================================
      */
-    SportsController(SportsStore store, DemoData demo) {
+    SportsController(SportsStore store, DemoData demo, SportsRefresher refresher) {
         this.store = store;
         this.demo = demo;
+        this.refresher = refresher;
+    }
+
+    /**
+     * ============================================================================
+     * @function: refreshStatus
+     * @module: sports
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   GET /sports/refresh. Returns SportsRefresher.status(): running flag,
+     *   timestamps, per-run exit codes and database path. No network calls.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Shows when the sports data was last updated and whether it worked.
+     * ============================================================================
+     */
+    @GetMapping("/sports/refresh")
+    Map<String,Object> refreshStatus() {
+        return refresher.status();
+    }
+
+    /**
+     * ============================================================================
+     * @function: refresh
+     * @module: sports
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   POST /sports/refresh. Starts a background scrape with the configured runs
+     *   and returns 202 + status. 409 if one is already running or none is configured.
+     *   The server binds to loopback only, so this is a local testing hook.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Lets a developer re-pull public sports data without restarting the backend.
+     * ============================================================================
+     */
+    @PostMapping("/sports/refresh")
+    org.springframework.http.ResponseEntity<Map<String,Object>> refresh() {
+        if (!refresher.start()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A refresh is already running or no runs are configured");
+        }
+        return org.springframework.http.ResponseEntity.accepted().body(refresher.status());
     }
 
     /**

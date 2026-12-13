@@ -1,6 +1,6 @@
 # LAVA public sports data
 
-One Java 23+ module owns the sports collector, the local SQLite catalog and the simulated fan service. No separate server or Python installation is needed. The existing Spring HTTP routes read the same catalog. They never run a scrape.
+One Java 23+ module owns the sports collector, the local SQLite catalog and the simulated fan service. No separate server or Python installation is needed. The existing Spring HTTP routes read the same catalog. The Spring backend also runs this importer once in the background on startup (`SPORTS_REFRESH_ON_STARTUP`, default true) and on `POST /sports/refresh`, for local testing. See backend/src/main/java/backend/sports/.spec.md.
 
 ## Run from the repository root
 
@@ -46,7 +46,7 @@ Tasks run in argument order. Set --start and --end to inclusive YYYY-MM-DD dates
 | guide | Parse all four [reviewed arena guides](src/main/resources/venues.json). Miami and Dallas have concessions, MSG has an amenity and LA has guest services. Pass --venue us-dal-aac to select one. |
 | food | Defaults to us-nyc-msg. Repeat --venue for additional locations. [NYC inspection data](https://data.cityofnewyork.us/resource/43nn-pn8j.json) supports MSG, Yankee Stadium and Citi Field. Optional [Geoapify](https://apidocs.geoapify.com/docs/places/) supports other venues with coordinates. Preserve attribution. |
 
-Each task or venue commits independently. Failures roll back the affected task, remaining tasks continue and the command exits nonzero. Inspect the runs table for outcomes. Use the same range to refresh games by ID. Deleted games are not automatically purged. No background scheduler runs. Refresh links daily, guides weekly and scores during games as provider budgets permit.
+Each task or venue commits independently. Failures roll back the affected task, remaining tasks continue and the command exits nonzero. Inspect the runs table for outcomes. Use the same range to refresh games by ID. Deleted games are not automatically purged. No recurring scheduler runs; the backend refreshes once per start. Refresh links daily, guides weekly and scores during games as provider budgets permit.
 
 ## Consumers
 

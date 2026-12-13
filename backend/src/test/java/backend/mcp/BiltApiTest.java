@@ -48,7 +48,9 @@ class BiltApiTest {
             {"options":[{"iata":"BOS","city":"Boston, MA"}]}]}}""";
 
     private final BiltConnector bilt = mock(BiltConnector.class);
-    private final BiltApi api = new BiltApi(bilt, new LavaConnector(), new GapLog());
+    private final BiltApi api = new BiltApi(bilt,
+            // Missing database: events fall back to the labeled examples, so results stay deterministic
+            new LavaConnector(new backend.sports.SportsStore("target/no-such-sports.db")), new GapLog());
 
     /**
      * ============================================================================
