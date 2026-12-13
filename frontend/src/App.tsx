@@ -5,7 +5,7 @@ import { SettingsProvider, useSettings } from './settings'
 import { Icon, type IconName } from './Icons'
 import Perch from './Perch'
 import SettingsMenu from './SettingsMenu'
-import { PHONE, useMedia } from './useMedia'
+import { PHONE, fitBird, useMedia, useViewportHeight } from './useMedia'
 import Main from './pages/Main'
 import GameDay from './pages/GameDay'
 import Chat from './pages/Chat'
@@ -71,6 +71,7 @@ function Shell() {
   const { online, cart, activityOpen, setActivityOpen, wornSkin, tryOn } = useStore()
   const Page = PAGES[route]
   const phone = useMedia(PHONE)
+  const vh = useViewportHeight()
   // A new page starts with the drawer closed and keyboard focus at the top of the content.
   useEffect(() => {
     setActivityOpen(false)
@@ -104,10 +105,10 @@ function Shell() {
         <p className="banner">Backend offline. Start it with <code>npm run dev</code> in <code>frontend/</code>.</p>
       )}
       {says ? (
-        <main className="with-stage" tabIndex={-1}>
+        <main className={`with-stage ${route === '/explore' ? 'side-left' : ''}`} tabIndex={-1}>
           <aside className="side-pigeon" aria-label="Concierge">
             <div className="slot-plan pop" key={says}><div className="dialogue"><div className="say"><p>{says}</p></div></div></div>
-            <Perch size={phone ? 210 : 620} peek={phone ? 0.38 : 0.42} />
+            <Perch size={phone ? 210 : route === '/explore' ? fitBird(470, vh, 280) : fitBird(400, vh, 300)} peek={phone ? 0.5 : 0} tuck={phone} />
           </aside>
           <div className="side-content"><Page /></div>
         </main>

@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import * as api from './api'
 import { pigeonBus } from './pigeon/bus'
 import { loadLook, saveLook, skinById, type Look } from './pigeon/look'
-import { isUnlocked, tierFor, type Tier, type TierId, TIERS } from './pigeon/tiers'
+import { ageDays, isUnlocked, tierFor, type Tier, type TierId, TIERS } from './pigeon/tiers'
+import { useSettings } from './settings'
 import { describe, payable, readable, type Entry, type Offer, type Turn, type TurnInput } from './turns'
 import type { CartItem } from './types'
 
@@ -42,6 +43,11 @@ type Store = {
   /** points that decide the tier: team points + points earned through this app */
   points: { team: number; app: number; total: number; loaded: boolean }
   tier: Tier
+  /** account age in days (decides the tier) and the date it counts from */
+  memberDays: number
+  memberSince: string
+  /** developer mode only */
+  setMemberSince: (iso: string) => void
   /** demo only: pretend to be another tier to see what it unlocks (null = the real one) */
   previewTier: TierId | null
   /** a skin shown on the avatar without wearing it (to try a locked one); null = none */
@@ -88,6 +94,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [delivering, setDelivering] = useState(false)
   const [look, setLookState] = useState<Look>(loadLook)
   const [activityOpen, setActivityOpen] = useState(false)
+  const { settings } = useSettings()
+  const [memberSince, setMemberSinceState] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('bilt-concierge-since')
+      if (saved && Number.isFinite(Date.parse(saved))) return saved
+      const now = new Date().toISOString()
+      localStorage.setItem('bilt-concierge-since', now)
+      return now
+    } catch { return new Date().toISOString() }
+  })
+  const setMemberSince = (iso: string) => {
+    if (!Number.isFinite(Date.parse(iso))) return
+    setMemberSinceState(iso)
+    try { localStorage.setItem('bilt-concierge-since', iso) } catch { /* storage unavailable */ }
+  }
   const [fanId, setFanId] = useState<string | null>(null)
   const [tryOn, setTryOn] = useState<string | null>(null)
   const [pts, setPts] = useState({ team: 0, app: 0, loaded: false })
@@ -245,7 +266,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const addItem = (item: CartItem) => setCart((c) => (c.some((x) => x.id === item.id) ? c : [...c, item]))
   const total = pts.team + pts.app
-  const tier = previewTier ? TIERS.find((t) => t.id === previewTier)! : tierFor(total)
+  const memberDays = ageDays(memberSince)
+  const tier = settings.devMode && previewTier ? TIERS.find((t) => t.id === previewTier)! : tierFor(memberDays)
   const wornSkin = (() => {
     const skin = skinById(look.outfit)
     return skin && isUnlocked(skin.tier, tier.id) ? skin.id : 'tux'
@@ -254,7 +276,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const clearCart = () => setCart([])
 
   return (
-    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, presenter, cart, addItem, remove, clearCart, fanId, refreshFan, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, wornSkin, points: { ...pts, total }, tier, previewTier, setPreviewTier, tryOn, setTryOn, activityOpen, setActivityOpen }}>
+    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, presenter, cart, addItem, remove, clearCart, fanId, refreshFan, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, wornSkin, points: { ...pts, total }, tier, memberDays, memberSince, setMemberSince, previewTier: settings.devMode ? previewTier : null, setPreviewTier, tryOn, setTryOn, activityOpen, setActivityOpen }}>
       {children}
     </Ctx.Provider>
   )

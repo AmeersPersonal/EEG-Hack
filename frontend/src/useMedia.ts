@@ -14,3 +14,17 @@ export function useMedia(query: string): boolean {
 }
 
 export const PHONE = '(max-width: 820px)'
+
+/** Window height, so a desktop pigeon can be sized to fit and is never taller than the space he stands in. */
+export function useViewportHeight(): number {
+  const [h, setH] = useState(() => window.innerHeight)
+  useEffect(() => {
+    const on = () => setH(window.innerHeight)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  return h
+}
+
+/** Desktop: the whole bird always fits. `chrome` is the room the page needs around him (header, bubble, padding). */
+export const fitBird = (max: number, height: number, chrome: number) => Math.max(240, Math.min(max, height - chrome))
