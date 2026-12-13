@@ -1,6 +1,6 @@
 import { Link, navigate } from '../router'
 import { dollars, useStore } from '../store'
-import { isPriced, summarize } from './totals'
+import { isPriced, PROGRAM_NAME, summarize } from './totals'
 
 export default function Cart() {
   const { cart, remove, clearCart } = useStore()
@@ -40,7 +40,7 @@ export default function Cart() {
         <dl>
           {t.partners.map((p) => <div key={p.partner}><dt>{p.partner} items</dt><dd>{dollars(p.cents)}</dd></div>)}
           <div className="total"><dt>Total</dt><dd>{dollars(t.cents)}</dd></div>
-          <div><dt>Points you'll earn</dt><dd className="perk">≈ {t.points.toLocaleString()}</dd></div>
+          {t.partners.map((p) => <div key={`${p.partner}-pts`}><dt>{PROGRAM_NAME[p.partner]} you'll earn</dt><dd className="perk">≈ {p.points.toLocaleString()}</dd></div>)}
         </dl>
         {cart.some((c) => !isPriced(c)) && <p role="alert">Items without a price stay in your cart and are not charged.</p>}
         <button disabled={t.blocked} className="primary" onClick={() => navigate('/checkout')}>Continue to checkout</button>

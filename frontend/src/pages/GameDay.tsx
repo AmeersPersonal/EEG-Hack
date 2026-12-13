@@ -9,7 +9,10 @@ import type { CatalogGame, EarnOption, GameDayPlan, NearbySpot, Partner, Upcomin
 // partner, earn options) with REAL Bilt restaurants and open tables. It never books. Dinner goes into
 // the cart tagged so checkout can credit the points to the program the member picks.
 
-const when = (iso: string, zone?: string) =>
+/** Seed partner names end in a data label such as "(mock)"; the screen shows the plain name. */
+const shownName = (name: string) => name.replace(/\s*\((mock|simulated|demo|sample)\)\s*$/i, '')
+
+const when =(iso: string, zone?: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) })
 
 export default function GameDay() {
@@ -125,7 +128,7 @@ export default function GameDay() {
     if (!partner || !option) return
     addItem({
       id: `dining-${partner.partner_id}`,
-      name: `Dinner at ${partner.name}`,
+      name: `Dinner at ${shownName(partner.name)}`,
       partner: option.program,
       priceCents: Math.round(spend * 100),
       earn: option.earn,
@@ -207,7 +210,7 @@ export default function GameDay() {
             <h2>Dinner nearby</h2>
             {partner ? (
               <>
-                <p><strong>{partner.name}</strong><br />
+                <p><strong>{shownName(partner.name)}</strong><br />
                   <span className="muted">{partner.cuisine}{partner.walk_minutes_from_venue != null ? ` · ${partner.walk_minutes_from_venue} min walk` : ''}{partner.points_multiplier ? ` · ${partner.points_multiplier}× points` : ''}</span></p>
                 {plan.lava.earn_options?.length ? (
                   <div className="field">

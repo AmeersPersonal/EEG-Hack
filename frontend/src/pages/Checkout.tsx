@@ -3,7 +3,7 @@ import * as api from '../api'
 import { Link, navigate } from '../router'
 import { dollars, useStore } from '../store'
 import type { CartItem, CheckoutSession, Partner, Purchase } from '../types'
-import { isPriced, summarize } from './totals'
+import { isPriced, pointsFor, PROGRAM_NAME, summarize } from './totals'
 
 // Three steps: review -> pay in Bilt Checkout -> done.
 // mode: 'live' = real Bilt staging session from the backend (pay on Bilt's hosted page);
@@ -184,6 +184,8 @@ export default function Checkout() {
   }
   const blocked = (['BILT', 'LAVA'] as Partner[]).some((p) => redeemError(p) != null)
   const redeemedCents = (['BILT', 'LAVA'] as Partner[]).reduce((s, p) => s + (redeemError(p) ? 0 : (redeem[p] ?? 0) * CENTS_PER_POINT), 0)
+  // Each program earns on its own items only; the two are never added together.
+  const earned = earnedByProgram(flow, t.partners, (p) => (redeemError(p) ? 0 : (redeem[p] ?? 0) * CENTS_PER_POINT))
 
   if (step === 'review' && cart.length > 0 && t.blocked) {
     return (
@@ -287,7 +289,9 @@ export default function Checkout() {
             status === 'COMPLETED' ? (
               <div className="done">
                 <h2>You're all set 🎉</h2>
-                <p>Paid {dollars(t.cents)} with Bilt{flow.mode !== 'live' ? ' (preview)' : ''}. You earned <strong className="perk">{points(flow, t.points).toLocaleString()} points</strong>.</p>
+                <p>Paid {dollars(t.cents)} with Bilt{flow.mode !== 'live' ? ' (preview)' : ''}. You earned {earned.map((e, i) => (
+                  <span key={e.partner}>{i > 0 ? ' and ' : ''}<strong className="perk">{e.points.toLocaleString()} {PROGRAM_NAME[e.partner]}</strong></span>
+                ))}.</p>
                 {flow.purchase?.earn && <p className="muted small">Dining earn booked in {flow.purchase.earn.program === 'LAVA' ? 'your team points' : 'Bilt Points'} (see Account).</p>}
                 <ItemList items={items} />
                 <div className="row end"><button onClick={() => finish(false)}>Back to home</button></div>
@@ -308,7 +312,9 @@ export default function Checkout() {
             {t.partners.map((p) => <div key={p.partner}><dt>{p.partner} items</dt><dd>{dollars(p.cents)}</dd></div>)}
             {redeemedCents > 0 && !flow && <div><dt>Paid with points</dt><dd>−{dollars(redeemedCents)}</dd></div>}
             <div className="total"><dt>{redeemedCents > 0 && !flow ? 'To pay' : 'Total'}</dt><dd>{dollars(flow ? t.cents : t.cents - redeemedCents)}</dd></div>
-            <div><dt>Points to earn</dt><dd className="perk">{flow?.purchase ? '' : '≈ '}{points(flow, t.points).toLocaleString()}</dd></div>
+            {earned.map((e) => (
+              <div key={e.partner}><dt>{PROGRAM_NAME[e.partner]} to earn</dt><dd className="perk">{flow?.purchase ? '' : '≈ '}{e.points.toLocaleString()}</dd></div>
+            ))}
           </dl>
           <p className="muted small">Secure: you pay on Bilt's own page. This app never sees your card or Bilt's keys.</p>
         </aside>
@@ -327,9 +333,15 @@ function ItemList({ items }: { items: CartItem[] }) {
   )
 }
 
-function points(flow: Flow | null, estimate: number) {
-  if (!flow?.purchase) return estimate
-  return Object.values(flow.purchase.shares).reduce((sum, s) => sum + (s?.pointsEarned ?? 0), 0)
+/**
+ * Points each program earns, kept separate (never summed or converted). After checkout the backend's
+ * per-program numbers; before, the same formula as Rewards.java on (items - redeemed) for that program.
+ */
+function earnedByProgram(flow: Flow | null, partners: { partner: Partner; cents: number }[], redeemedCents: (p: Partner) => number) {
+  return partners.map(({ partner, cents }) => {
+    const share = flow?.purchase?.shares[partner]
+    return { partner, points: share ? share.pointsEarned : pointsFor(partner, cents - redeemedCents(partner)) }
+  })
 }
 
 function countdown(expiresAt: string, now: number) {
