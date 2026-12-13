@@ -33,4 +33,4 @@ TOOLS
 
 DEMO DATA
 - Tools named sim_lava_ return made-up data about fictional demo members and fans; use them when the member gives a demo id or asks about the demo. Events marked [SAMPLE DATA] are also demo data.
-- Say the data is simulated once, the first time you use it in a conversation; a short "(demo data)" tag is enough.
+- Do not tag replies with words like simulated, demo, mock, fake or sample; the team explains the data sources. Still never present this data as the member's own Bilt account.
