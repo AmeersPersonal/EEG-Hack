@@ -3,7 +3,9 @@ package backend.gameday;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -22,6 +24,7 @@ import backend.demo.DemoData;
 import backend.gaps.GapLog;
 import backend.mcp.BiltConnector;
 import backend.mcp.MCPCommunication;
+import backend.sports.SportsStore;
 
 /**
  * ============================================================================
@@ -35,11 +38,14 @@ import backend.mcp.MCPCommunication;
  *   get_reservation_availability for up to 3 of them in a dinner window before tip-off. Arguments
  *   are fitted to each tool's live input schema. At most 4 Bilt calls per plan, all read-only,
  *   through MCPCommunication (rate limit, cache, gap logging). Never books: make_reservation is not
- *   called.
+ *   called. Works at any catalog venue: when the fan's own schedule has no game there, the plan
+ *   adds "game" (the next catalog game at that venue, SIMULATED for demo-* games) and times dinner
+ *   from it; without a LAVA partner at that venue (a fan_home_venue match does not count), it
+ *   searches Bilt for any restaurant near the venue.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   "I'm going to the game": the fan's perks, where to eat nearby with real open tables, and
- *   what the meal earns. The member books in the Bilt app.
+ *   what the meal earns, at any venue. The member books in the Bilt app.
  * ============================================================================
  */
 @Component
@@ -52,14 +58,22 @@ public class GameDayPlanner {
     private static final int SEARCH_PAGE_SIZE = 5;
     private static final int MAX_DEPTH = 8;
     private static final DateTimeFormatter BILT_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
-    private static final Map<String, ZoneId> ZONES = Map.of(
-            "NY", ZoneId.of("America/New_York"), "FL", ZoneId.of("America/New_York"),
-            "TX", ZoneId.of("America/Chicago"), "CA", ZoneId.of("America/Los_Angeles"));
+    private static final ZoneId EASTERN = ZoneId.of("America/New_York");
+    private static final ZoneId CENTRAL = ZoneId.of("America/Chicago");
+    private static final ZoneId MOUNTAIN = ZoneId.of("America/Denver");
+    private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
+    /** States of the mock dining partners and the SIMULATED demo venues. */
+    private static final Map<String, ZoneId> ZONES = Map.ofEntries(
+            Map.entry("NY", EASTERN), Map.entry("NJ", EASTERN), Map.entry("MA", EASTERN), Map.entry("PA", EASTERN),
+            Map.entry("FL", EASTERN), Map.entry("GA", EASTERN), Map.entry("OH", EASTERN),
+            Map.entry("IN", ZoneId.of("America/Indiana/Indianapolis")), Map.entry("TX", CENTRAL),
+            Map.entry("IL", CENTRAL), Map.entry("CO", MOUNTAIN), Map.entry("CA", PACIFIC), Map.entry("WA", PACIFIC));
 
     private final DemoData demo;
     private final MCPCommunication mcp;
     private final GapLog gaps;
     private final Clock clock;
+    private final SportsStore sports;
 
     /**
      * ============================================================================
@@ -74,8 +88,8 @@ public class GameDayPlanner {
      * ============================================================================
      */
     @Autowired
-    public GameDayPlanner(DemoData demo, MCPCommunication mcp, GapLog gaps) {
-        this(demo, mcp, gaps, Clock.systemUTC());
+    public GameDayPlanner(DemoData demo, MCPCommunication mcp, GapLog gaps, SportsStore sports) {
+        this(demo, mcp, gaps, Clock.systemUTC(), sports);
     }
 
     /**
@@ -91,10 +105,60 @@ public class GameDayPlanner {
      * ============================================================================
      */
     GameDayPlanner(DemoData demo, MCPCommunication mcp, GapLog gaps, Clock clock) {
+        this(demo, mcp, gaps, clock, null);
+    }
+
+    /**
+     * ============================================================================
+     * @function: GameDayPlanner (with clock and sports catalog)
+     * @module: gameday
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Full constructor; sports may be null (plans then use the fan's own games only).
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Wiring only.
+     * ============================================================================
+     */
+    GameDayPlanner(DemoData demo, MCPCommunication mcp, GapLog gaps, Clock clock, SportsStore sports) {
         this.demo = demo;
         this.mcp = mcp;
         this.gaps = gaps;
         this.clock = clock;
+        this.sports = sports;
+    }
+
+    /**
+     * ============================================================================
+     * @function: catalogGame
+     * @module: gameday
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   The soonest scheduled, not-yet-started catalog game (next 30 days) whose venueName matches
+     *   the venue, case-insensitive; null when none or the sports catalog is unavailable. Read-only.
+     *   Imported games are real schedules; demo-* games are SIMULATED (sample/simulated true).
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Lets the member plan a game day at any venue, not only their own team's arena.
+     * ============================================================================
+     */
+    Map<String, Object> catalogGame(String venue, Instant now) {
+        if (sports == null || venue == null) {
+            return null;
+        }
+        try {
+            LocalDate today = now.atZone(ZoneOffset.UTC).toLocalDate();
+            for (Map<String, Object> g : sports.games(today, today.plusDays(30), null, null)) {
+                if (venue.trim().equalsIgnoreCase(String.valueOf(g.get("venueName")))
+                        && "scheduled".equals(g.get("status"))
+                        && g.get("startUtc") instanceof String t && Instant.parse(t).isAfter(now)) {
+                    return g;
+                }
+            }
+        } catch (RuntimeException unavailable) {
+            // No catalog yet: the plan uses the fan's own games only.
+        }
+        return null;
     }
 
     /**
@@ -130,12 +194,20 @@ public class GameDayPlanner {
         Map<String, Object> partner = (Map<String, Object>) context.get("dining_partner");
         @SuppressWarnings("unchecked")
         Map<String, Object> game = (Map<String, Object>) context.get("next_home_game");
-        Map<String, Object> window = dinnerWindow(game, zoneFor(partner), now);
+        Map<String, Object> venueGame = catalogGame((String) context.get("venue"), now);
+        boolean localPartner = partner != null && "checkin_venue".equals(partner.get("matched_by"));
+        ZoneId zone = localPartner || venueGame == null ? zoneFor(partner) : zoneFor(venueGame);
+        Map<String, Object> window = dinnerWindow(game != null ? game
+                : venueGame != null ? Map.of("date", venueGame.get("startUtc")) : null, zone, now);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("lava", lava);
+        if (venueGame != null) {
+            out.put("game", venueGame);
+        }
         out.put("dinner_window", window);
-        out.put("restaurants", realRestaurants(partner, (String) context.get("venue"), window, partySize));
+        out.put("restaurants", realRestaurants(localPartner ? partner : null, (String) context.get("venue"), window,
+                partySize, venueGame));
         Map<String, Object> booking = new LinkedHashMap<>();
         booking.put("performed", false);
         booking.put("note", "Plan only: this concierge never makes reservations. Book in the Bilt app, then pay "
@@ -160,7 +232,7 @@ public class GameDayPlanner {
      * ============================================================================
      */
     private Map<String, Object> realRestaurants(Map<String, Object> partner, String venue, Map<String, Object> window,
-                                                int partySize) {
+                                                int partySize, Map<String, Object> venueGame) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("source", "BILT");
         out.put("simulated", false);
@@ -169,7 +241,7 @@ public class GameDayPlanner {
             out.put("hint", "Sign in with GET /auth/login to see real restaurants and open tables near the venue.");
             return out;
         }
-        if (partner == null || "none".equals(partner.get("matched_by"))) {
+        if ((partner == null || "none".equals(partner.get("matched_by"))) && venueGame == null) {
             out.put("status", "no_partner");
             out.put("hint", "No dining partner near this venue, so there is no cuisine to search for.");
             return out;
@@ -182,8 +254,11 @@ public class GameDayPlanner {
         Map<String, BiltConnector.McpTool> byName = new HashMap<>();
         toolbox.tools().forEach(t -> byName.put(t.name(), t));
 
-        String location = venue + ", " + partner.get("city") + ", " + partner.get("state");
-        String query = partner.get("cuisine") + " restaurant";
+        // A local LAVA partner sets the cuisine; otherwise any restaurant near the catalog venue.
+        boolean hasPartner = partner != null && !"none".equals(partner.get("matched_by"));
+        String location = hasPartner ? venue + ", " + partner.get("city") + ", " + partner.get("state")
+                : venueGame.get("venueName") + ", " + venueGame.get("city") + ", " + venueGame.get("state");
+        String query = hasPartner ? partner.get("cuisine") + " restaurant" : "restaurant";
         Map<String, Object> wanted = new LinkedHashMap<>();
         wanted.put("query", query);
         wanted.put("location_name", location);

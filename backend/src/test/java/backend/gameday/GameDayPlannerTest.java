@@ -266,6 +266,42 @@ class GameDayPlannerTest {
         assertFalse(GameDayPlanner.merchants(Map.of("a", List.of(1, "x"))).iterator().hasNext());
     }
 
+    /**
+     * ============================================================================
+     * @function: anyCatalogVenueGetsItsGameAndNearbyRestaurants
+     * @module: gameday
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Knicks fan at Fenway Park: no fan game and no local LAVA partner there (only a
+     *   fan_home_venue match), so the plan adds the catalog game, times dinner from it, and searches
+     *   Bilt for "restaurant" near Fenway in Boston, not the fan's New York partner.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Game day works at every venue, with restaurants in the right city.
+     * ============================================================================
+     */
+    @Test
+    void anyCatalogVenueGetsItsGameAndNearbyRestaurants() {
+        Map<String, Object> fenway = Map.of("id", "demo-mlb-02", "league", "MLB", "status", "scheduled",
+                "startUtc", "2026-12-14T00:10:00Z", "date", "2026-12-13", "home", "Boston Red Sox",
+                "away", "Baltimore Orioles", "venueName", "Fenway Park", "city", "Boston", "state", "MA");
+        backend.sports.SportsStore sports = new backend.sports.SportsStore(tmp.resolve("sports.db").toString()) {
+            @Override
+            public List<Map<String, Object>> games(java.time.LocalDate from, java.time.LocalDate to, String league,
+                                                   String team) {
+                return List.of(fenway);
+            }
+        };
+        FakeMcp mcp = new FakeMcp(true, List.of(SEARCH, AVAILABILITY), name -> null);
+        Map<String, Object> plan = new GameDayPlanner(demo, mcp, gaps, Clock.fixed(NOW, ZoneOffset.UTC), sports)
+                .plan("LVA-2003", "fenway park", 2);
+        assertEquals("demo-mlb-02", ((Map<?, ?>) plan.get("game")).get("id"));
+        assertEquals("next_home_game", ((Map<?, ?>) plan.get("dinner_window")).get("based_on"));
+        Map<String, Object> search = mcp.calls.getFirst().args();
+        assertEquals("restaurant", search.get("query"));
+        assertEquals("Fenway Park, Boston, MA", search.get("location_name"));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private GameDayPlanner planner(FakeMcp mcp) {
