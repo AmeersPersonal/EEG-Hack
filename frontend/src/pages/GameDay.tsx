@@ -43,9 +43,33 @@ export default function GameDay() {
     api.sportsGames({}).then((g) => setCatalog(g as unknown as CatalogGame[]), () => setCatalog([]))
   }, [])
 
-  const homeVenues = new Set(games.map((g) => g.venue.toLowerCase()))
   const seasonTickets = fan.tier === 'Season Ticket'
-  const venues = venueList(catalog, homeVenues)
+  const passes = passList(catalog, fan.team)
+  const [passLeague, setPassLeague] = useState('All')
+  const available = passes.filter((p) => p.team !== fan.team && (passLeague === 'All' || p.league === passLeague))
+
+  function renderPass(p: Pass) {
+    const mine = p.team === fan.team
+    const colors = teamColors(p.team)
+    const on = venue.toLowerCase() === p.venue.toLowerCase()
+    const style = colors ? {
+      background: `linear-gradient(135deg, ${colors.primary} 0%, ${colors.primary} 76%, ${colors.secondary} 76%, ${colors.secondary} 100%)`,
+      color: colors.text, borderColor: colors.primary,
+      textShadow: colors.text === '#ffffff' ? '0 1px 2px rgba(0,0,0,.45)' : 'none',
+    } : undefined
+    return (
+      <div key={`${p.team}|${p.venue}`} style={style} className={`venue-card season ${mine ? 'mine' : ''} ${on ? 'on' : ''}`}>
+        <span className="badge">{mine ? (seasonTickets ? 'Your season pass' : `Your team · ${fan.tier ?? 'fan'}`) : `${p.league} season pass`}</span>
+        <strong className="pass-team">{p.team}</strong>
+        <span>{p.venue} · {p.city}, {p.state}</span>
+        {mine && seasonTickets && <span className="pass-seat">{fan.seat ?? 'Season ticket'}{fan.pass ? ` · Pass ${fan.pass}` : ''}</span>}
+        {p.next && <span className="small">Next: {p.next.away} @ {p.next.home}, {when(p.next.startUtc ?? p.next.date)}</span>}
+        <div className="pass-actions">
+          <button type="button" onClick={() => pick(p.venue)} disabled={busy} aria-pressed={on}>{on ? 'Planning this game day' : 'Plan game day'}</button>
+        </div>
+      </div>
+    )
+  }
 
   function pick(name: string) {
     setVenue(name)
@@ -88,12 +112,6 @@ export default function GameDay() {
   const partner = plan?.lava.dining_partner && (plan.lava.dining_partner as { matched_by?: string }).matched_by === 'checkin_venue'
     ? plan.lava.dining_partner : null
   const game = plan?.game ?? null
-  const ticketInCart = game ? cart.some((c) => c.id === `ticket-${game.id}`) : false
-
-  function addTicket() {
-    if (!game?.ticketPrice) return
-    addItem({ id: `ticket-${game.id}`, name: `${game.away} @ ${game.home} ticket`, partner: 'LAVA', priceCents: game.ticketPrice.price_cents })
-  }
   const option: EarnOption | undefined = plan?.lava.earn_options?.find((o) => o.program === program)
   const inCart = partner ? cart.some((c) => c.id === `dining-${partner.partner_id}`) : false
 
@@ -128,37 +146,22 @@ export default function GameDay() {
         {here && <p className="small" role="status">{here}</p>}
         {error && <p className="error small">{error}</p>}
 
-        {venues.length > 0 && (
+        {passes.length > 0 && (
           <div className="venue-pick">
-            {venues.filter((v) => v.home).map((v) => {
-              const colors = teamColors(fan.team)
-              const style = seasonTickets && colors ? {
-                background: `linear-gradient(135deg, ${colors.primary} 0%, ${colors.primary} 62%, ${colors.secondary} 62%, ${colors.secondary} 100%)`,
-                color: colors.text, borderColor: colors.primary,
-              } : undefined
-              return (
-                <button key={v.name} type="button" style={style}
-                  className={`venue-card home ${seasonTickets ? 'season' : ''} ${venue.toLowerCase() === v.name.toLowerCase() ? 'on' : ''}`}
-                  onClick={() => pick(v.name)} disabled={busy} aria-pressed={venue.toLowerCase() === v.name.toLowerCase()}>
-                  <span className="badge">{seasonTickets ? 'Season pass' : `Your team · ${fan.tier ?? 'fan'}`}</span>
-                  <strong className="pass-team">{fan.team}</strong>
-                  <span>{v.name} · {v.city}, {v.state}</span>
-                  {seasonTickets && <span className="pass-seat">{fan.seat ?? 'Season ticket'}{fan.pass ? ` · Pass ${fan.pass}` : ''}</span>}
-                  {v.next && <span className="small">Next: {v.next.away} @ {v.next.home}, {when(v.next.startUtc ?? v.next.date)}</span>}
-                </button>
-              )
-            })}
-            <p className="label">All venues</p>
-            <div className="chips">
-              {venues.filter((v) => !v.home).map((v) => (
-                <button key={v.name} type="button" className={`chip team-chip ${venue.toLowerCase() === v.name.toLowerCase() ? 'on' : ''}`}
-                  style={{ ['--team' as string]: teamColors(v.next?.home)?.primary ?? 'var(--line)' }}
-                  onClick={() => pick(v.name)} disabled={busy} aria-pressed={venue.toLowerCase() === v.name.toLowerCase()}
-                  title={`${v.leagues.join(', ')} · next ${v.next ? `${v.next.away} @ ${v.next.home}` : ''}`}>
-                  {v.name} · {v.state}
-                </button>
-              ))}
+            {passes.filter((p) => p.team === fan.team).map((p) => renderPass(p))}
+            <div className="row pass-filter">
+              <h3 className="label grow">Season passes <span className="muted">· {available.length}</span></h3>
+              <label className="field"><span className="label">League</span>
+                <select value={passLeague} onChange={(e) => setPassLeague(e.target.value)}>
+                  <option value="All">All leagues ({passes.filter((p) => p.team !== fan.team).length})</option>
+                  {LEAGUES.map((l) => {
+                    const n = passes.filter((p) => p.league === l && p.team !== fan.team).length
+                    return n ? <option key={l} value={l}>{LEAGUE_NAMES[l]} ({n})</option> : null
+                  })}
+                </select>
+              </label>
             </div>
+            <div className="pass-grid">{available.map((p) => renderPass(p))}</div>
           </div>
         )}
       </section>
@@ -174,14 +177,6 @@ export default function GameDay() {
               <div className="game-here">
                 <p><strong>{game.away} @ {game.home}</strong> <small className="tag">{game.league}</small><br />
                   <span className="muted">{when(game.startUtc ?? game.date)} · {game.venueName}{game.venueAddress ? `, ${game.venueAddress}` : ''}</span></p>
-                {game.ticketPrice && (
-                  <div className="row">
-                    <span className="price">{dollars(game.ticketPrice.price_cents)}</span>
-                    <div className="grow" />
-                    {ticketInCart ? <Link className="button" to="/cart">In cart: view</Link>
-                      : <button type="button" onClick={addTicket}>Add ticket</button>}
-                  </div>
-                )}
                 {game.teamTicketUrl && <p className="small"><a href={game.teamTicketUrl} target="_blank" rel="noreferrer">View team tickets</a></p>}
               </div>
             )}
@@ -192,6 +187,7 @@ export default function GameDay() {
                 {plan.lava.qualifying_offers.map((o) => <li key={o.offer_id}><span>{o.title}</span></li>)}
               </ul>
             )}
+            
           </section>
 
           <section className="card">
@@ -228,14 +224,8 @@ export default function GameDay() {
               <>
                 <h3>Steps from the stadium</h3>
                 <ul className="list compact">
-                  {game.nearbyDining.map((r) => <NearbyRow key={r.id} spot={r} spendCents={Math.round(spend * 100)} venue={game.venueName ?? venue} />)}
+                  {game.nearbyDining.map((r) => <NearbyRow key={r.id} spot={r} />)}
                 </ul>
-                <p className="muted small">Priced at your planned spend.</p>
-                {!partner && (
-                  <label className="field"><span className="label">Planned spend per meal ($)</span>
-                    <input type="number" min={1} value={spend} onChange={(e) => setSpend(Math.max(1, Number(e.target.value) || 1))} />
-                  </label>
-                )}
               </>
             ) : null}
           </section>
@@ -291,31 +281,32 @@ function slotTimes(value: unknown, out: string[] = [], depth = 0): string[] {
   return out
 }
 
-/** One SIMULATED nearby restaurant with an Add button (priced at the member's planned spend). */
-function NearbyRow({ spot, spendCents, venue }: { spot: NearbySpot; spendCents: number; venue: string }) {
-  const { addItem, cart } = useStore()
-  const id = `dining-${spot.id}`
-  const inCart = cart.some((c) => c.id === id)
+/** One nearby restaurant: name, cuisine, walk time and whether it suits before or after the game. */
+function NearbyRow({ spot }: { spot: NearbySpot }) {
   return (
     <li>
       <span className="grow"><strong>{spot.name}</strong> <span className="muted small">{spot.cuisine} · {spot.walk_minutes} min walk · {spot.best_for}</span></span>
-      {inCart ? <Link className="button small-btn" to="/cart">In cart</Link>
-        : <button type="button" className="small-btn" onClick={() => addItem({ id, name: `${spot.name} near ${venue}`, partner: 'LAVA', priceCents: spendCents })}>Add {dollars(spendCents)}</button>}
     </li>
   )
 }
 
-type VenueOption = { name: string; city: string; state: string; leagues: string[]; next: CatalogGame | null; home: boolean }
+const LEAGUES = ['NBA', 'MLB', 'NFL', 'NHL', 'MLS']
+const LEAGUE_NAMES: Record<string, string> = { NBA: 'NBA · Basketball', MLB: 'MLB · Baseball', NFL: 'NFL · Football', NHL: 'NHL · Hockey', MLS: 'MLS · Soccer' }
 
-/** One entry per catalog venue (soonest game first); the fan's home venues first, then by state and name. */
-function venueList(games: CatalogGame[], homeVenues: Set<string>): VenueOption[] {
-  const byName = new Map<string, VenueOption>()
+type Pass = { team: string; league: string; venue: string; city: string; state: string; next: CatalogGame | null }
+
+/** One season pass per home team (and its venue) in the catalog: the member's own team first, then by league and team. */
+function passList(games: CatalogGame[], myTeam?: string): Pass[] {
+  const leagues = LEAGUES
+  const byTeam = new Map<string, Pass>()
   for (const g of games) {
     if (!g.venueName || g.status !== 'scheduled') continue
-    const v = byName.get(g.venueName) ?? { name: g.venueName, city: g.city ?? '', state: g.state ?? '', leagues: [], next: null, home: homeVenues.has(g.venueName.toLowerCase()) }
-    if (!v.leagues.includes(g.league)) v.leagues.push(g.league)
-    if (!v.next || (g.startUtc ?? g.date) < (v.next.startUtc ?? v.next.date)) v.next = g
-    byName.set(g.venueName, v)
+    const key = `${g.home}|${g.venueName}`
+    const p = byTeam.get(key) ?? { team: g.home, league: g.league, venue: g.venueName, city: g.city ?? '', state: g.state ?? '', next: null }
+    if (!p.next || (g.startUtc ?? g.date) < (p.next.startUtc ?? p.next.date)) p.next = g
+    byTeam.set(key, p)
   }
-  return [...byName.values()].sort((a, b) => Number(b.home) - Number(a.home) || a.state.localeCompare(b.state) || a.name.localeCompare(b.name))
+  const rank = (l: string) => (leagues.indexOf(l) + 6) % 6
+  return [...byTeam.values()].sort((a, b) => Number(b.team === myTeam) - Number(a.team === myTeam)
+    || rank(a.league) - rank(b.league) || a.team.localeCompare(b.team))
 }

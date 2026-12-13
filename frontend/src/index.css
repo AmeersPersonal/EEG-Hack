@@ -739,3 +739,21 @@ main:focus, main:focus-visible, [tabindex='-1']:focus, [tabindex='-1']:focus-vis
 .venue-card .badge { background: none; color: inherit; min-width: 0; height: auto; padding: 0; border-radius: 0; display: inline; }
 .chip.team-chip { box-shadow: inset 6px 0 0 var(--team); background: color-mix(in srgb, var(--team) 10%, var(--surface)); }
 .chip.team-chip.on { background: var(--team); color: #fff; border-color: var(--team); }
+
+/* Season pass gallery: one pass per home team in its colors; the member's own pass spans the row. */
+.pass-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.pass-grid .venue-card.mine { grid-column: 1 / -1; padding: 18px 20px; }
+.pass-grid .venue-card.mine .pass-team { font-size: 1.375rem; }
+.pass-grid .venue-card:not(.mine) { padding: 12px 14px; box-shadow: none; }
+.pass-grid .venue-card:not(.mine) .pass-team { font-size: 1rem; }
+.pass-league { display: grid; gap: 8px; margin-top: 10px; }
+.pass-league h3 { margin: 0; }
+.venue-pick > .venue-card.mine { padding: 18px 20px; }
+.venue-pick > .venue-card.mine .pass-team { font-size: 1.375rem; }
+/* Pass cards hold buttons: light pills that read on any team color. */
+div.venue-card { cursor: default; }
+.pass-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pass-actions button, .pass-actions a.button { background: rgba(255,255,255,.94); color: #0a0a0a; border-color: transparent; padding: 7px 14px; font-size: 0.8125rem; text-shadow: none; }
+.pass-actions button[aria-pressed='true'] { background: #0a0a0a; color: #fff; }
+.pass-filter { align-items: end; margin-top: 12px; }
+.pass-filter .field select { min-width: 200px; }
