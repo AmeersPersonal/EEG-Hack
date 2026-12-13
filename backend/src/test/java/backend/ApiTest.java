@@ -125,23 +125,17 @@ class ApiTest {
     @Test
     void demoDataEndpoints() throws Exception {
         for (String url : new String[] {"/demo/members/BLT-1001/fan", "/demo/fans/LVA-2001",
-                "/demo/fans/LVA-2001/points", "/demo/fans/LVA-2001/rewards", "/demo/teams/Miami Heat/offers",
-                "/demo/fans/LVA-2001/exchange-preview?teamPoints=2000"}) {
+                "/demo/fans/LVA-2001/points", "/demo/fans/LVA-2001/rewards", "/demo/teams/Miami Heat/offers"}) {
             mvc.perform(get(url)).andExpect(status().isOk()).andExpect(jsonPath("$.data_notice").exists());
         }
         mvc.perform(get("/demo/fans/LVA-9999")).andExpect(status().isNotFound());
-        String exchange = "{\"biltMemberId\":\"BLT-1004\",\"lavaFanId\":\"LVA-2004\",\"teamPoints\":1200}";
-        demoPost("/demo/exchanges", exchange).andExpect(status().isConflict());
         demoPost("/demo/links",
                 "{\"biltMemberId\":\"BLT-1004\",\"lavaFanId\":\"LVA-2004\",\"consentScope\":\"full\"}")
                 .andExpect(status().isOk());
-        demoPost("/demo/exchanges", exchange).andExpect(status().isOk())
-                .andExpect(jsonPath("$.team_points_balance").value(1200));
         demoPost("/demo/fans/LVA-2004/checkins", "{\"venue\":\"Crypto.com Arena\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.bilt_rewards.eligible").value(true));
         demoPost("/demo/links", "{}").andExpect(status().isBadRequest());
-        demoPost("/demo/exchanges", "{\"biltMemberId\":\"BLT-1004\",\"lavaFanId\":\"LVA-2004\"}")
-                .andExpect(status().isBadRequest());
+        demoPost("/demo/exchanges", "{}").andExpect(status().isNotFound());
         mvc.perform(post("/demo/links").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
     }

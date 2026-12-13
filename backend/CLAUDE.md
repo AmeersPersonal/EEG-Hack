@@ -44,6 +44,8 @@ backend/
     │   └── .spec.md           # Spec: SIMULATED mock-data endpoints and chat tools
     ├── checkout/
     │   └── .spec.md           # Spec: Bilt Checkout partner gateway, cst_ handoff tokens, Ed25519 webhooks
+    ├── gameday/
+    │   └── .spec.md           # Spec: read-only game-day plan (LAVA context + real Bilt restaurants/tables, never books)
     └── gaps/
         └── .spec.md           # Spec: MCP ↔ Checkout missing capability & judge feedback telemetry
 ```

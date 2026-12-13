@@ -1,0 +1,6 @@
+[
+ {"id":"us-nyc-msg","team":"New York Knicks","venue":"Madison Square Garden","city":"New York","address":"4 Pennsylvania Plaza, New York, NY","lat":40.7505,"lon":-73.9934,"zone":"America/New_York","source":"https://www.msg.com/madison-square-garden/venue-guide/"},
+ {"id":"us-mia-kaseya","team":"Miami Heat","venue":"Kaseya Center","city":"Miami","address":"601 Biscayne Blvd, Miami, FL","lat":25.7814,"lon":-80.187,"zone":"America/New_York","source":"https://www.kaseyacenter.com/plan-your-visit/food-beverage"},
+ {"id":"us-dal-aac","team":"Dallas Mavericks","venue":"American Airlines Center","city":"Dallas","address":"2500 Victory Ave, Dallas, TX","lat":32.7905,"lon":-96.8103,"zone":"America/Chicago","source":"https://www.americanairlinescenter.com/concessions"},
+ {"id":"us-la-crypto","team":"Los Angeles Lakers","venue":"Crypto.com Arena","city":"Los Angeles","address":"1111 S Figueroa St, Los Angeles, CA","lat":34.043,"lon":-118.2673,"zone":"America/Los_Angeles","source":"https://www.cryptoarena.com/plan-your-visit/general-info-faq/a-z-guide"}
+]

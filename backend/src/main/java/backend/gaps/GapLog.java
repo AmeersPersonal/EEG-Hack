@@ -69,6 +69,12 @@ public class GapLog {
                 "No LAVA event or venue feed is available; the concierge uses labelled sample data.");
         record("mcp.tools-undocumented", "mcp",
                 "Member MCP tool names and schemas are not published; they are discovered after sign-in.");
+        record("checkout.no-partner-earn", "checkout",
+                "A checkout session cannot name the neighborhood merchant it paid or credit Bilt Points at that "
+                        + "merchant's multiplier, and no API credits LAVA team points; dining-partner earning is simulated.");
+        record("lava.partners-not-in-bilt", "gameday",
+                "LAVA dining partners have no Bilt merchant id; the game-day plan finds real restaurants by "
+                        + "searching Bilt near the venue for the partner's cuisine.");
     }
 
     /**

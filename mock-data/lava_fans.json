@@ -1,5 +1,5 @@
 {
-  "_comment": "SIMULATED / MOCK DATA: fictional fans, no real credentials. Hackathon prototype only, not real Bilt or LAVA data. One document per LAVA fan, keyed by lava_fan_id (same IDs as bilt_identity.sql). Keys starting with '_' at this level are metadata, not fans. Team point currencies (HeatPoints, MavsPoints, KnicksPoints, LakersPoints), balances, ledgers and rewards are MADE UP. Ledger amounts are signed whole points: earn > 0, redeem and exchange < 0.",
+  "_comment": "SIMULATED / MOCK DATA: fictional fans, no real credentials. Hackathon prototype only, not real Bilt or LAVA data. One document per LAVA fan, keyed by lava_fan_id (same IDs as bilt_identity.sql). Keys starting with '_' at this level are metadata, not fans. Team point currencies (HeatPoints, MavsPoints, KnicksPoints, LakersPoints), balances, ledgers and rewards are MADE UP. Ledger amounts are signed whole points: earn > 0, redeem < 0. Team points are never converted into Bilt Points.",
 
   "LVA-2001": {
     "_id": "LVA-2001",
@@ -128,7 +128,7 @@
       { "date": "2026-11-15T00:20:30Z", "type": "earn", "amount": 812, "reason": "Game check-in at Madison Square Garden (300) + concessions $102.40 x 5 (512)" },
       { "date": "2026-11-28T00:02:11Z", "type": "earn", "amount": 599, "reason": "Game check-in at Madison Square Garden (300) + concessions $59.95 x 5 (299)" },
       { "date": "2026-11-28T00:02:12Z", "type": "earn", "amount": 1000, "reason": "Streak bonus: 3 home games in a row" },
-      { "date": "2026-12-05T21:14:00Z", "type": "exchange", "amount": -1500, "reason": "Exchanged 1500 KnicksPoints for 500 Bilt Points", "exchange_id": 1, "bilt_points_received": 500 },
+      { "date": "2026-12-05T21:14:00Z", "type": "redeem", "amount": -1500, "reason": "Redeemed at the Madison Square Garden team store (mock)" },
       { "date": "2026-12-08T00:15:45Z", "type": "earn", "amount": 666, "reason": "Game check-in at Madison Square Garden (300) + concessions $73.20 x 5 (366)" },
       { "date": "2026-12-08T00:15:46Z", "type": "earn", "amount": 1000, "reason": "Streak bonus: 4 home games in a row" }
     ],
