@@ -6,6 +6,7 @@ import type { LavaEvent } from '../types'
 // Flights come live from Bilt (sign-in needed). We only search: booking happens on Bilt via the link.
 
 const CABINS = ['economy', 'premium_economy', 'business', 'first']
+const day = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : d)
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 export default function Trips() {
@@ -36,7 +37,8 @@ export default function Trips() {
     setBusy(false)
   }
 
-  if (!online) return <section className="card empty"><h2>Trips</h2><p className="muted">Backend offline.</p></section>
+  if (online === null) return <section className="card empty"><p className="muted">Checking…</p></section>
+  if (!online) return <section className="card empty"><h2>Trips</h2><p className="muted">Backend offline. It will reconnect on its own.</p></section>
 
   return (
     <div className="stack">
@@ -44,25 +46,25 @@ export default function Trips() {
         <h2>Trips</h2>
         {!signedIn && <p className="notice">Flights are live from Bilt. Sign in on the Account page first.</p>}
         <h3>Fly to an event</h3>
-        <div className="row">
+        <form className="row" onSubmit={(e) => { e.preventDefault(); if (!busy && eventId) void run(() => api.planTrip(eventId, home.trim() || undefined)) }}>
           <label className="field grow"><span className="label">Event</span>
             <select value={eventId} onChange={(e) => setEventId(e.target.value)}>
               <option value="">Choose…</option>
-              {events.map((e) => <option key={e.id} value={e.id}>{e.name} · {e.city} · {e.date}</option>)}
+              {events.map((e) => <option key={e.id} value={e.id}>{e.name} · {e.city} · {day(e.date)}</option>)}
             </select></label>
           <label className="field"><span className="label">From</span><input value={home} onChange={(e) => setHome(e.target.value.toUpperCase())} maxLength={30} /></label>
-          <button disabled={busy || !eventId} onClick={() => run(() => api.planTrip(eventId, home.trim() || undefined))}>{busy ? 'Searching…' : 'Plan trip'}</button>
-        </div>
+          <button type="submit" disabled={busy || !eventId} title={eventId ? undefined : 'Choose an event first'}>{busy ? 'Searching…' : 'Plan trip'}</button>
+        </form>
         <h3>Or search flights</h3>
-        <div className="row">
+        <form className="row" onSubmit={(e) => { e.preventDefault(); if (!busy && from && to && depart) void run(() => api.searchFlights({ origin: from, destination: to, departureDate: depart, returnDate: back || undefined, cabinClass: cabin })) }}>
           <label className="field"><span className="label">From</span><input value={from} onChange={(e) => setFrom(e.target.value.toUpperCase())} maxLength={30} /></label>
           <label className="field"><span className="label">To</span><input value={to} onChange={(e) => setTo(e.target.value.toUpperCase())} maxLength={30} /></label>
           <label className="field"><span className="label">Depart</span><input type="date" value={depart} onChange={(e) => setDepart(e.target.value)} /></label>
           <label className="field"><span className="label">Return</span><input type="date" value={back} min={depart} onChange={(e) => setBack(e.target.value)} /></label>
           <label className="field"><span className="label">Cabin</span>
             <select value={cabin} onChange={(e) => setCabin(e.target.value)}>{CABINS.map((c) => <option key={c} value={c}>{c.replace('_', ' ')}</option>)}</select></label>
-          <button disabled={busy || !from || !to || !depart} onClick={() => run(() => api.searchFlights({ origin: from, destination: to, departureDate: depart, returnDate: back || undefined, cabinClass: cabin }))}>Search</button>
-        </div>
+          <button type="submit" disabled={busy || !from || !to || !depart} title={from && to && depart ? undefined : 'Fill in from, to and a departure date'}>{busy ? 'Searching…' : 'Search'}</button>
+        </form>
         {error && <p className="error small">{error}</p>}
       </section>
 
@@ -93,7 +95,7 @@ export default function Trips() {
           {trip.events.length > 0 && (
             <section className="card two-span">
               <h2>On while you're there</h2>
-              <ul className="list compact">{trip.events.map((e) => <li key={e.id}><span>{e.name} · {e.date}</span><span className="muted">{e.perk}</span></li>)}</ul>
+              <ul className="list compact">{trip.events.map((e) => <li key={e.id}><span>{e.name} · {day(e.date)}</span><span className="muted">{e.perk}</span></li>)}</ul>
             </section>
           )}
         </div>

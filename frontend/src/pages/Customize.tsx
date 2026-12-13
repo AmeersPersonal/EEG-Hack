@@ -1,3 +1,5 @@
+import { Link } from '../router'
+import { PHONE, useMedia } from '../useMedia'
 import { useEffect } from 'react'
 import { useStore } from '../store'
 import { SKINS, type Skin } from '../pigeon/look'
@@ -24,11 +26,13 @@ export default function Customize() {
     }
   }
 
+  const phone = useMedia(PHONE)
   return (
     <div className="custom">
+      <Link to="/account" className="link back">← Back to account</Link>
       <section className="card avatar-window">
         <div className={`window tier-${tier.id}`}>
-          <div className="look-preview" aria-hidden="true"><div id="pigeon-perch" data-size="300" /></div>
+          <div className="look-preview" aria-hidden="true"><div id="pigeon-perch" data-size={phone ? 210 : 300} /><span className="perch-shadow" style={{ '--s': `${phone ? 210 : 300}px` } as React.CSSProperties} /></div>
           {locked && shownSkin && <p className="try-note" role="status">Trying on · unlocks at {tierById(shownSkin.tier).name}</p>}
         </div>
         <label className="field">
@@ -53,7 +57,7 @@ export default function Customize() {
           </div>
           <p className="muted small">
             {previewTier ? `Previewing ${tier.name}. ` : ''}
-            {next ? `${next.toGo.toLocaleString()} points to ${next.tier.name}, which unlocks ${SKINS.filter((s) => s.tier === next.tier.id).length} more skins.` : 'Top tier: every skin is unlocked.'}
+            {next ? `${next.toGo.toLocaleString()} points to ${next.tier.name}, which unlocks ${SKINS.filter((s) => s.tier === next.tier.id).length} more ${SKINS.filter((s) => s.tier === next.tier.id).length === 1 ? 'skin' : 'skins'}.` : 'Top tier: every skin is unlocked.'}
           </p>
           <p className="muted small">Points = team points ({points.team.toLocaleString()}) + points earned in this app ({points.app.toLocaleString()}). Skins are free and points are never spent.</p>
           <div className="field">
@@ -80,7 +84,7 @@ export default function Customize() {
                   <button key={s.id} type="button" className={`skin ${wearing ? 'on' : ''} ${trying ? 'trying' : ''} ${open ? '' : 'locked'}`}
                     aria-pressed={wearing || trying} onClick={() => pick(s)}
                     title={open ? undefined : `Unlocks at ${t.name} (${toGo.toLocaleString()} points to go). Tap to try it on.`}>
-                    <span className="swatch" style={{ background: s.swatch }}>{!open && <i aria-hidden="true">🔒</i>}</span>
+                    <span className="swatch" style={{ background: s.swatch }}>{!open && <svg className="lock" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>}</span>
                     <span className="skin-name">{s.name}</span>
                     <span className="skin-state muted small">{wearing ? 'Wearing' : trying ? 'Trying on' : open ? 'Unlocked' : previewTier ? `${t.name}` : `${toGo.toLocaleString()} to go`}</span>
                   </button>

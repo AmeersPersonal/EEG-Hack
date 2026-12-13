@@ -1,5 +1,11 @@
+import { lazy, Suspense, useEffect } from 'react'
 import { Link, useRoute, type Route } from './router'
 import { StoreProvider, useStore } from './store'
+import { SettingsProvider, useSettings } from './settings'
+import { Icon, type IconName } from './Icons'
+import Perch from './Perch'
+import SettingsMenu from './SettingsMenu'
+import { PHONE, useMedia } from './useMedia'
 import Main from './pages/Main'
 import GameDay from './pages/GameDay'
 import Chat from './pages/Chat'
@@ -10,13 +16,17 @@ import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
 import Account from './pages/Account'
 import Activity from './pages/Activity'
-import { lazy, Suspense } from 'react'
 
 const PigeonStage = lazy(() => import('./pigeon/PigeonStage'))
 
+/** Home is the guided stage, or the plain chat thread when the member chose that in Settings. */
+function Home() {
+  const { settings } = useSettings()
+  return settings.chatMode ? <Chat /> : <Main />
+}
+
 const PAGES: Record<Route, () => React.JSX.Element> = {
-  '/': Main,
-  '/chat': Chat,
+  '/': Home,
   '/gameday': GameDay,
   '/explore': Explore,
   '/customize': Customize,
@@ -26,60 +36,86 @@ const PAGES: Record<Route, () => React.JSX.Element> = {
   '/account': Account,
 }
 
-// Pages without their own big perch (home and Customize have one) get a small one under the top bar,
-// so the pigeon always has a spot on the page instead of parking in the corner.
+const NAV: { to: Route; label: string; icon: IconName; also?: Route[] }[] = [
+  { to: '/', label: 'Concierge', icon: 'bell' },
+  { to: '/gameday', label: 'Game day', icon: 'ticket' },
+  { to: '/explore', label: 'Explore', icon: 'compass', also: ['/trips'] },
+  { to: '/cart', label: 'Cart', icon: 'bag', also: ['/checkout'] },
+  { to: '/account', label: 'Account', icon: 'user', also: ['/customize'] },
+]
+
+// Every page keeps the same feel as the home stage: the pigeon big on the left with one line to say,
+// the page's content beside him. (The guided home and Customize have their own stage.)
 const SAYS: Partial<Record<Route, string>> = {
-  '/chat': 'Ask me anything.',
-  '/gameday': "Let's plan the night.",
-  '/explore': "Here's what's on.",
-  '/trips': 'Where to?',
-  '/cart': 'Your picks.',
-  '/checkout': 'Almost there.',
-  '/account': 'Your account.',
+  '/gameday': "Pick a game and I'll plan the night around it.",
+  '/explore': "Here's what's on. Tap anything and I'll plan it.",
+  '/trips': "Where to? I'll find flights and plan around the event.",
+  '/cart': 'Your picks. Nothing is charged until checkout.',
+  '/checkout': 'Almost there. Check it over, then pay.',
+  '/account': 'Your account, your points, your look.',
 }
 
 export default function App() {
   return (
-    <StoreProvider>
-      <Shell />
-    </StoreProvider>
+    <SettingsProvider>
+      <StoreProvider>
+        <Shell />
+      </StoreProvider>
+    </SettingsProvider>
   )
 }
 
 function Shell() {
   const route = useRoute()
+  const { settings } = useSettings()
   const { online, cart, activityOpen, setActivityOpen, wornSkin, tryOn } = useStore()
   const Page = PAGES[route]
+  const phone = useMedia(PHONE)
+  // A new page starts with the drawer closed and keyboard focus at the top of the content.
+  useEffect(() => {
+    setActivityOpen(false)
+    document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
+  }, [route, setActivityOpen])
+  const says = route === '/' ? (settings.chatMode ? 'Ask me anything.' : undefined) : SAYS[route]
   return (
     <div className="app">
       <header className="top">
         <Link to="/" className="brand">BILT <span>Concierge</span></Link>
+        <span className={`dot ${online ? 'ok' : online === false ? 'off' : ''}`} role="img" aria-label={online ? 'Backend connected' : online === false ? 'Backend offline' : 'Checking the backend'} title={online ? 'Backend connected' : online === false ? 'Backend offline' : 'Checking the backend…'} />
         <nav className="status" aria-label="Main">
-          <span className={`dot ${online ? 'ok' : online === false ? 'off' : ''}`} title={online ? 'Backend connected' : 'Backend offline'} />
-          <button type="button" className={`pillbtn ${activityOpen ? 'active' : ''}`} aria-expanded={activityOpen}
-            onClick={() => setActivityOpen(!activityOpen)}>Activity</button>
-          <Link to="/chat" className={`navicon ${route === '/chat' ? 'active' : ''}`}>Chat</Link>
-          <Link to="/gameday" className={`navicon ${route === '/gameday' ? 'active' : ''}`}>Game day</Link>
-          <Link to="/explore" className={`navicon ${route === '/explore' || route === '/trips' ? 'active' : ''}`}>Explore</Link>
-          <Link to="/cart" id="cart-link" className={`navicon ${route === '/cart' || route === '/checkout' ? 'active' : ''}`}>
-            Cart{cart.length > 0 && <span className="badge">{cart.length}</span>}
-          </Link>
-          <Link to="/account" className={`navicon ${route === '/account' ? 'active' : ''}`}>Account</Link>
+          {NAV.map((n) => {
+            const active = route === n.to || n.also?.includes(route)
+            return (
+              <Link key={n.to} to={n.to} aria-label={n.label} id={n.to === '/cart' ? 'cart-link' : undefined} className={`navitem ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
+                <Icon name={n.icon} />
+                <span>{n.label}</span>
+                {n.to === '/cart' && cart.length > 0 && <span className="badge">{cart.length}<span className="sr-only"> in cart</span></span>}
+              </Link>
+            )
+          })}
+          <span className="nav-sep" aria-hidden="true" />
+          <button type="button" data-activity-trigger className={`navitem navbtn ${activityOpen ? 'active' : ''}`} aria-expanded={activityOpen} aria-controls="activity-drawer" aria-label="Activity"
+            onClick={() => setActivityOpen(!activityOpen)}>
+            <Icon name="clock" /><span>Activity</span>
+          </button>
         </nav>
       </header>
       {online === false && (
         <p className="banner">Backend offline. Start it with <code>npm run dev</code> in <code>frontend/</code>.</p>
       )}
-      {SAYS[route] && (
-        <div className="page-perch">
-          <div className="perch-box" aria-hidden="true"><div id="pigeon-perch" data-size="104" /></div>
-          <p className="perch-say">{SAYS[route]}</p>
-        </div>
+      {says ? (
+        <main className="with-stage" tabIndex={-1}>
+          <aside className="side-pigeon" aria-label="Concierge">
+            <div className="slot-plan pop" key={says}><div className="dialogue"><div className="say"><p>{says}</p></div></div></div>
+            <Perch size={phone ? 210 : 620} peek={phone ? 0.38 : 0.42} />
+          </aside>
+          <div className="side-content"><Page /></div>
+        </main>
+      ) : (
+        <main tabIndex={-1}><Page /></main>
       )}
-      <main>
-        <Page />
-      </main>
       <Activity />
+      <SettingsMenu />
       <Suspense fallback={null}><PigeonStage outfit={tryOn ?? wornSkin} /></Suspense>
     </div>
   )

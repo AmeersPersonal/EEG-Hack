@@ -7,7 +7,7 @@ import { DEFAULT_LOOK, skinUrl } from './look'
 // A page says where the pigeon stands with an element id="pigeon-perch" (its bottom-centre is
 // where the feet go, data-size its height in px). Without one, it sits small in the bottom corner.
 
-const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+const reducedMotion = () => document.documentElement.dataset.motion === 'reduced'
 
 export default function PigeonStage({ outfit }: { outfit: string }) {
   const host = useRef<HTMLDivElement>(null)
@@ -38,13 +38,22 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
     let previousPerch: HTMLElement | null | undefined
     let lastKey = ''
     const placePerch = () => {
+      // The CSS ground shadow stays on the floor while he is away delivering, so hide it then.
+      document.documentElement.classList.toggle('pigeon-away', engine.away)
       const perch = document.getElementById('pigeon-perch')
       let x: number, y: number, size: number
+      engine.clipY = null
       if (perch) {
         const r = perch.getBoundingClientRect()
         x = r.left + r.width / 2
         y = r.bottom
         size = Number(perch.dataset.size) || perch.parentElement?.clientHeight || 260
+        const peek = Number(perch.dataset.peek) || 0
+        if (peek > 0) {
+          // waist-up: the ledge is the perch's bottom edge; his feet are below it, hidden by the clip
+          engine.clipY = y
+          y += peek * size
+        }
       } else {
         size = window.innerWidth < 760 ? 70 : 110
         x = window.innerWidth - size * 0.6
@@ -66,6 +75,8 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
       placePerch()
     }
     window.addEventListener('resize', onResize)
+    const onMotion = () => { engine.reduced = reducedMotion() }
+    window.addEventListener('bilt-motion', onMotion)
 
     engine
       .load('/pigeon.glb')
@@ -112,6 +123,7 @@ export default function PigeonStage({ outfit }: { outfit: string }) {
       engineRef.current = null
       pigeonBus.unregister()
       window.removeEventListener('resize', onResize)
+      window.removeEventListener('bilt-motion', onMotion)
       engine.dispose()
       engine.canvas.remove()
     }

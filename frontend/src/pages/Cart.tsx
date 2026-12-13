@@ -12,7 +12,7 @@ export default function Cart() {
       <section className="card empty">
         <h2>Your cart is empty</h2>
         <p className="muted">Ask the concierge and it will bring you offers.</p>
-        <div className="row center"><Link className="button" to="/">Back to the concierge</Link><Link className="button ghost" to="/chat">Chat mode</Link></div>
+        <div className="row center"><Link className="button" to="/">Back to the concierge</Link></div>
       </section>
     )
   }
@@ -20,7 +20,7 @@ export default function Cart() {
   return (
     <div className="two wide-left">
       <section className="card">
-        <div className="head"><h2>Cart ({cart.length})</h2><button className="link" onClick={clearCart}>Clear</button></div>
+        <div className="head"><h2>Cart ({cart.length})</h2><button type="button" className="link" onClick={() => { if (window.confirm('Remove everything from your cart?')) clearCart() }}>Clear</button></div>
         <ul className="list">
           {cart.map((c) => (
             <li key={c.id}>

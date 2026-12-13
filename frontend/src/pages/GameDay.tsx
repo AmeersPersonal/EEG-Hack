@@ -61,7 +61,8 @@ export default function GameDay() {
     setBusy(false)
   }
 
-  if (!online) return <section className="card empty"><h2>Game day</h2><p className="muted">Backend offline.</p></section>
+  if (online === null) return <section className="card empty"><p className="muted">Checking…</p></section>
+  if (!online) return <section className="card empty"><h2>Game day</h2><p className="muted">Backend offline. It will reconnect on its own.</p></section>
   if (!fanId) return <section className="card empty"><h2>Game day</h2><p className="muted">No team profile is linked to this member yet.</p></section>
 
   const partner = plan?.lava.dining_partner ?? null
@@ -84,7 +85,7 @@ export default function GameDay() {
       <section className="card">
         <h2>Plan my game day</h2>
         <p className="muted small">Perks and dining earn from your team profile (simulated), plus real restaurants and open tables from Bilt. Nothing is booked.</p>
-        <div className="row">
+        <form className="row" onSubmit={(e) => { e.preventDefault(); void run() }}>
           <label className="field grow"><span className="label">Venue</span>
             <input value={venue} list="venues" onChange={(e) => setVenue(e.target.value)} placeholder="Madison Square Garden" maxLength={200} />
             <datalist id="venues">{[...new Set(games.map((g) => g.venue))].map((v) => <option key={v} value={v} />)}</datalist>
@@ -92,9 +93,10 @@ export default function GameDay() {
           <label className="field"><span className="label">Party</span>
             <input type="number" min={1} max={20} value={party} onChange={(e) => setParty(Math.min(20, Math.max(1, Number(e.target.value) || 1)))} />
           </label>
-          <button onClick={run} disabled={busy || !venue.trim()}>{busy ? 'Planning…' : plan ? 'Refresh plan' : 'Plan it'}</button>
-          <button className="ghost" onClick={checkIn} disabled={busy || !venue.trim()} title="Records a check-in on your team profile (demo data)">I'm here</button>
-        </div>
+          <button type="submit" disabled={busy || !venue.trim()}>{busy ? 'Planning…' : plan ? 'Refresh plan' : 'Plan it'}</button>
+          <button type="button" className="ghost" onClick={checkIn} disabled={busy || !venue.trim()} title="Records a check-in on your team profile (demo data)">I'm here</button>
+        </form>
+        <p className="muted small">“Plan it” builds the night. “I'm here” checks you in at the venue, which can unlock team perks.</p>
         {here && <p className="small" role="status">{here}</p>}
         {error && <p className="error small">{error}</p>}
       </section>

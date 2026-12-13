@@ -3,7 +3,7 @@ import * as api from './api'
 import { pigeonBus } from './pigeon/bus'
 import { loadLook, saveLook, skinById, type Look } from './pigeon/look'
 import { isUnlocked, tierFor, type Tier, type TierId, TIERS } from './pigeon/tiers'
-import { describe, payable, type Entry, type Offer, type Turn, type TurnInput } from './turns'
+import { describe, payable, readable, type Entry, type Offer, type Turn, type TurnInput } from './turns'
 import type { CartItem } from './types'
 
 // App-wide state: backend status, Bilt sign-in, cart, and the ONE concierge conversation that the
@@ -99,6 +99,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveLook(l)
   }
   const busyRef = useRef(false)
+  const generation = useRef(0)
+  const signInTimer = useRef<number | undefined>(undefined)
 
   const refreshAuth = () => {
     api.authStatus().then(setSignedIn)
@@ -106,16 +108,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Sign-in finishes in Bilt's tab, so watch /auth/status for up to 3 minutes.
   async function signIn() {
+    if (signInTimer.current !== undefined) return // already waiting for Bilt
     setSignInError(null)
     if (!(await api.login())) {
       setSignInError("Couldn't start Bilt sign-in. Is the backend running?")
       return
     }
     const until = Date.now() + 3 * 60_000
-    const timer = setInterval(async () => {
+    signInTimer.current = window.setInterval(async () => {
       const now = await api.authStatus()
       if (now || Date.now() > until) {
-        clearInterval(timer)
+        window.clearInterval(signInTimer.current)
+        signInTimer.current = undefined
         setSignedIn(now)
       }
     }, 2000)
@@ -124,24 +128,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     api.health().then(setOnline)
     refreshAuth()
-    const timer = setInterval(() => api.health().then(setOnline), 15000)
-    return () => clearInterval(timer)
+    const timer = setInterval(() => { if (!document.hidden) void api.health().then(setOnline) }, 15000) // idle tabs stay quiet
+    return () => { clearInterval(timer); window.clearInterval(signInTimer.current) }
   }, [])
 
   // The simulated LAVA profile that goes with the member: used by game day and dining earnings.
   // Points that decide the tier: team balance (when a team profile is linked) + points earned here.
-  async function loadPoints(fan: string | null) {
+  async function loadPoints(fan: string | null, isStale: () => boolean) {
     const [team, app] = await Promise.all([
       fan ? api.teamPoints(fan).then((t) => t.balance ?? 0, () => 0) : Promise.resolve(0),
       api.rewards().then((a) => Object.values(a).reduce((n, x) => n + (x?.points ?? 0), 0), () => 0),
     ])
-    setPts({ team, app, loaded: true })
+    if (!isStale()) setPts({ team, app, loaded: true })
   }
   useEffect(() => {
-    if (online) void loadPoints(fanId)
+    if (!online) return
+    let stale = false
+    void loadPoints(fanId, () => stale)
+    return () => { stale = true }
   }, [online, fanId, cart.length])
 
-  const refreshFan = () => { api.linkedFan(api.DEMO_MEMBER).then(setFanId) }
+  const refreshFan = () => { api.linkedFan(api.DEMO_MEMBER).then(setFanId, () => setFanId(null)) }
   useEffect(() => {
     if (online) refreshFan()
   }, [online])
@@ -156,9 +163,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (busyRef.current) return
     busyRef.current = true
     setBusy(true)
+    const gen = generation.current
     const text = describe(input)
     if (again) setEntries((e) => (e[e.length - 1]?.from === 'error' ? e.slice(0, -1) : e))
-    else if (text) setEntries((e) => [...e, { from: 'me', text }])
+    else if (text) setEntries((e) => [...e, { from: 'me', text, action: input.action ?? 'say', offerTitle: input.offerTitle }])
     try {
       let next: Turn
       try {
@@ -169,15 +177,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           next = await api.turn({ ...input, conversationId: null, message: input.message || text })
         } else throw e
       }
+      if (gen !== generation.current) return // the member pressed New plan while this was in flight
       setConversationId(next.conversationId)
       setEntries((e) => [...e, { from: 'concierge', turn: next }])
       pigeonBus.poke()
     } catch (e) {
       const reason = e instanceof api.BackendError ? e.message : "Can't reach the concierge. Is the backend running?"
-      const message = reason.includes('GEMINI_API_KEY')
-        ? 'The concierge is temporarily unavailable. Try again in a moment.'
-        : reason
-      setEntries((list) => [...list, { from: 'error', text: message, input }])
+      const message = readable(reason)
+      if (gen === generation.current) setEntries((list) => [...list, { from: 'error', text: message, input }])
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -185,7 +192,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function addOffer(offer: Offer) {
-    if (!payable(offer.priceCents)) return
+    if (busyRef.current || !payable(offer.priceCents)) return
     const item: CartItem = { id: offer.id, name: offer.title, partner: offer.partner, priceCents: offer.priceCents }
     // The pigeon carries it to the cart; it lands there when it arrives. Meanwhile ask for the next step.
     setDelivering(true)
@@ -214,6 +221,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   function restart() {
+    generation.current += 1 // late replies to the old plan are ignored
     setConversationId(null)
     setEntries([])
   }

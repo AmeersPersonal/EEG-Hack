@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link } from '../router'
 import { useStore } from '../store'
 import type { Entry } from '../turns'
@@ -11,8 +12,10 @@ function history(entries: Entry[], name: string): Item[] {
   const items: Item[] = []
   for (const e of entries) {
     if (e.from === 'me') {
-      if (e.text.startsWith('Add ')) items.push({ kind: 'you', text: `You approved ${e.text.slice(4)}. ${name} put it in your cart.` })
-      else if (e.text.startsWith('Skip ')) items.push({ kind: 'you', text: `You passed on ${e.text.slice(5)}.` })
+      const action = e.action ?? (e.text.startsWith('Add ') ? 'add' : e.text.startsWith('Skip ') ? 'skip' : 'say')
+      const what = e.offerTitle ?? e.text.replace(/^(Add|Skip) /, '')
+      if (action === 'add') items.push({ kind: 'you', text: `You approved ${what}. ${name} put it in your cart.` })
+      else if (action === 'skip') items.push({ kind: 'you', text: `You passed on ${what}.` })
       else items.push({ kind: 'you', text: `You said “${e.text}”` })
     } else if (e.from === 'concierge') {
       const t = e.turn
@@ -29,6 +32,23 @@ function history(entries: Entry[], name: string): Item[] {
 export default function Activity() {
   const { entries, current, cart, look, activityOpen, setActivityOpen, busy } = useStore()
   const items = history(entries, look.name)
+  const closeBtn = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+
+  // A drawer is a dialog: Escape closes it, focus moves in when it opens and back to its button when it closes.
+  useEffect(() => {
+    if (activityOpen) {
+      wasOpen.current = true
+      closeBtn.current?.focus()
+      const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setActivityOpen(false) }
+      document.addEventListener('keydown', onKey)
+      return () => document.removeEventListener('keydown', onKey)
+    }
+    if (wasOpen.current) {
+      wasOpen.current = false
+      document.querySelector<HTMLElement>('[data-activity-trigger]')?.focus()
+    }
+  }, [activityOpen, setActivityOpen])
 
   const next: string[] = []
   if (busy) next.push(`${look.name} is working on your next step.`)
@@ -40,10 +60,10 @@ export default function Activity() {
   return (
     <>
       <div className={`scrim ${activityOpen ? 'show' : ''}`} onClick={() => setActivityOpen(false)} aria-hidden="true" />
-      <aside className={`activity ${activityOpen ? 'open' : ''}`} aria-label="Activity">
+      <aside id="activity-drawer" className={`activity ${activityOpen ? 'open' : ''}`} role="dialog" aria-modal="true" aria-label="Activity" inert={!activityOpen}>
         <div className="activity-head">
           <h2>Activity</h2>
-          <button className="link close" onClick={() => setActivityOpen(false)}>Close</button>
+          <button type="button" ref={closeBtn} className="ghost small-btn close" onClick={() => setActivityOpen(false)}>Close</button>
         </div>
 
         <h3 className="sub">Up next</h3>
