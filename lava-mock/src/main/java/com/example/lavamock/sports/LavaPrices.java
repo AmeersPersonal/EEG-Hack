@@ -39,13 +39,16 @@ public final class LavaPrices {
 
     /**
      * Simulated ticket price for one game: seeded by game id, then varied by league range (NBA
-     * $45-$250, MLB $15-$120, others $25-$150), venue, weekend vs weekday and days until the game.
+     * $45-$250, MLB $15-$120, NFL $85-$400, NHL $40-$220, MLS $30-$180, others $25-$150), venue, weekend vs weekday and days until the game.
      */
     public static long ticketCents(String gameId, String league, String venueId, LocalDate day, LocalDate today) {
         int min, max;
         switch (league == null ? "" : league.toUpperCase(Locale.ROOT)) {
             case "NBA" -> { min = 45; max = 250; }
             case "MLB" -> { min = 15; max = 120; }
+            case "NFL" -> { min = 85; max = 400; }
+            case "NHL" -> { min = 40; max = 220; }
+            case "MLS" -> { min = 30; max = 180; }
             default -> { min = 25; max = 150; }
         }
         double r = fraction("ticket:" + gameId);

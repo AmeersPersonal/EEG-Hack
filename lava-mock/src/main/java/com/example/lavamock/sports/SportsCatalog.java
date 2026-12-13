@@ -76,6 +76,8 @@ public final class SportsCatalog {
                             var site = json.readValue(rows.getString("site"), OBJECT);
                             game.put("venueName", site.get("venue"));
                             game.put("city", Objects.toString(site.get("city"), ""));
+                            if (site.get("state") != null) game.put("state", site.get("state"));
+                            if (site.get("address") != null) game.put("venueAddress", site.get("address"));
                         }
                         if (rows.getString("ticket_url") != null)
                             game.put("teamTicketUrl", rows.getString("ticket_url"));

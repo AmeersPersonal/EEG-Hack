@@ -44,13 +44,14 @@ Tasks run in argument order. Set --start and --end to inclusive YYYY-MM-DD dates
 | mlb | [MLB](https://statsapi.mlb.com/api/v1/schedule?sportId=1&date=2026-07-04) games with stadium and time zone data when available. |
 | tickets | Read [NBA](https://nbatickets.nba.com/) or [MLB](https://www.mlb.com/tickets) team pages after schedule import. Use --league MLB for baseball. Only scheduled home-team matches receive links. A team page gives no seat, price or availability guarantee. |
 | guide | Parse all four [reviewed arena guides](src/main/resources/venues.json). Miami and Dallas have concessions, MSG has an amenity and LA has guest services. Pass --venue us-dal-aac to select one. |
+| demo | 40 SIMULATED demo games, 8 per league (NBA, MLB, NFL, NHL, MLS) in different states, for testing trips. No network. |
 | food | Defaults to us-nyc-msg. Repeat --venue for additional locations. [NYC inspection data](https://data.cityofnewyork.us/resource/43nn-pn8j.json) supports MSG, Yankee Stadium and Citi Field. Optional [Geoapify](https://apidocs.geoapify.com/docs/places/) supports other venues with coordinates. Preserve attribution. |
 
 Each task or venue commits independently. Failures roll back the affected task, remaining tasks continue and the command exits nonzero. Inspect the runs table for outcomes. Use the same range to refresh games by ID. Deleted games are not automatically purged. No recurring scheduler runs; the backend refreshes once per start. Refresh links daily, guides weekly and scores during games as provider budgets permit.
 
 ## Prices (SIMULATED)
 
-Every imported game gets a deterministic SIMULATED ticket price in the `prices` table (`price_source` simulated, or scraped with the directory URL when the page shows a visible "from $X"). Guide imports add simulated concession and lounge-pass prices. All are labeled `simulated: true`, are in USD, and are never Bilt prices. When no scheduled game is in range (off-season or no BALLDONTLIE key), the importer seeds a few SIMULATED demo NBA games at the four arenas so tickets and prices still show. The String mode (keyed, keyless, direct, fell back) is printed at the start of each run and shown in the backend's GET /sports/refresh.
+Every imported game gets a deterministic SIMULATED ticket price in the `prices` table (`price_source` simulated, or scraped with the directory URL when the page shows a visible "from $X"). Guide imports add simulated concession and lounge-pass prices. All are labeled `simulated: true`, are in USD, and are never Bilt prices. `collect demo` writes 40 SIMULATED demo games from [demo-games.json](src/main/resources/demo-games.json): 8 per league (NBA, MLB, NFL, NHL, MLS), each league in 8 states, dated from today so they never go stale. Without `demo`, they are written only when no real scheduled game is in range (off-season or no BALLDONTLIE key). Run `tickets` (and `tickets --league MLB`) after `demo` to link official team pages to the NBA and MLB demo games. The String mode (keyed, keyless, direct, fell back) is printed at the start of each run and shown in the backend's GET /sports/refresh.
 
 ## Consumers
 

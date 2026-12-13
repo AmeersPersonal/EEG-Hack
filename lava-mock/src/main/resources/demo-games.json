@@ -1,0 +1,83 @@
+{
+  "_notice": "SIMULATED / MOCK DATA: demo games for testing full Bilt x LAVA itineraries (8 per league: NBA, MLB, NFL, NHL, MLS, each league in 8 states). Real teams and venues, made-up matchups and dates (offsets from the import day). Not a real schedule; implies no tickets, seats or availability. Ticket prices come from LavaPrices (SIMULATED). 'city' is the nearest metro with an airport, used for flight and hotel search; 'address' is the real venue address.",
+  "venues": [
+    {"id": "demo-bos-td-garden", "team": "Boston Celtics", "venue": "TD Garden", "city": "Boston", "state": "MA", "address": "100 Legends Way, Boston, MA", "lat": 42.3662, "lon": -71.0621, "zone": "America/New_York"},
+    {"id": "demo-chi-united-center", "team": "Chicago Bulls", "venue": "United Center", "city": "Chicago", "state": "IL", "address": "1901 W Madison St, Chicago, IL", "lat": 41.8807, "lon": -87.6742, "zone": "America/Chicago"},
+    {"id": "demo-den-ball-arena", "team": "Denver Nuggets", "venue": "Ball Arena", "city": "Denver", "state": "CO", "address": "1000 Chopper Cir, Denver, CO", "lat": 39.7487, "lon": -105.0077, "zone": "America/Denver"},
+    {"id": "demo-atl-state-farm-arena", "team": "Atlanta Hawks", "venue": "State Farm Arena", "city": "Atlanta", "state": "GA", "address": "1 State Farm Dr, Atlanta, GA", "lat": 33.7573, "lon": -84.3963, "zone": "America/New_York"},
+
+    {"id": "mlb-3313", "team": "New York Yankees", "venue": "Yankee Stadium", "city": "New York", "state": "NY", "address": "1 E 161st St, Bronx, NY", "lat": 40.8296, "lon": -73.9262, "zone": "America/New_York"},
+    {"id": "demo-bos-fenway-park", "team": "Boston Red Sox", "venue": "Fenway Park", "city": "Boston", "state": "MA", "address": "4 Jersey St, Boston, MA", "lat": 42.3467, "lon": -71.0972, "zone": "America/New_York"},
+    {"id": "demo-chi-wrigley-field", "team": "Chicago Cubs", "venue": "Wrigley Field", "city": "Chicago", "state": "IL", "address": "1060 W Addison St, Chicago, IL", "lat": 41.9484, "lon": -87.6553, "zone": "America/Chicago"},
+    {"id": "demo-la-dodger-stadium", "team": "Los Angeles Dodgers", "venue": "Dodger Stadium", "city": "Los Angeles", "state": "CA", "address": "1000 Vin Scully Ave, Los Angeles, CA", "lat": 34.0739, "lon": -118.2400, "zone": "America/Los_Angeles"},
+    {"id": "demo-dal-globe-life-field", "team": "Texas Rangers", "venue": "Globe Life Field", "city": "Dallas", "state": "TX", "address": "734 Stadium Dr, Arlington, TX", "lat": 32.7473, "lon": -97.0847, "zone": "America/Chicago"},
+    {"id": "demo-atl-truist-park", "team": "Atlanta Braves", "venue": "Truist Park", "city": "Atlanta", "state": "GA", "address": "755 Battery Ave SE, Atlanta, GA", "lat": 33.8908, "lon": -84.4678, "zone": "America/New_York"},
+    {"id": "demo-phl-citizens-bank-park", "team": "Philadelphia Phillies", "venue": "Citizens Bank Park", "city": "Philadelphia", "state": "PA", "address": "1 Citizens Bank Way, Philadelphia, PA", "lat": 39.9061, "lon": -75.1665, "zone": "America/New_York"},
+    {"id": "demo-sea-t-mobile-park", "team": "Seattle Mariners", "venue": "T-Mobile Park", "city": "Seattle", "state": "WA", "address": "1250 1st Ave S, Seattle, WA", "lat": 47.5914, "lon": -122.3325, "zone": "America/Los_Angeles"},
+
+    {"id": "demo-nyc-metlife-stadium", "team": "New York Giants", "venue": "MetLife Stadium", "city": "New York", "state": "NJ", "address": "1 MetLife Stadium Dr, East Rutherford, NJ", "lat": 40.8135, "lon": -74.0745, "zone": "America/New_York"},
+    {"id": "demo-ind-lucas-oil-stadium", "team": "Indianapolis Colts", "venue": "Lucas Oil Stadium", "city": "Indianapolis", "state": "IN", "address": "500 S Capitol Ave, Indianapolis, IN", "lat": 39.7601, "lon": -86.1639, "zone": "America/Indiana/Indianapolis"},
+    {"id": "demo-dal-att-stadium", "team": "Dallas Cowboys", "venue": "AT&T Stadium", "city": "Dallas", "state": "TX", "address": "1 AT&T Way, Arlington, TX", "lat": 32.7478, "lon": -97.0945, "zone": "America/Chicago"},
+    {"id": "demo-mia-hard-rock-stadium", "team": "Miami Dolphins", "venue": "Hard Rock Stadium", "city": "Miami", "state": "FL", "address": "347 Don Shula Dr, Miami Gardens, FL", "lat": 25.9580, "lon": -80.2389, "zone": "America/New_York"},
+    {"id": "demo-bos-gillette-stadium", "team": "New England Patriots", "venue": "Gillette Stadium", "city": "Boston", "state": "MA", "address": "1 Patriot Pl, Foxborough, MA", "lat": 42.0909, "lon": -71.2643, "zone": "America/New_York"},
+    {"id": "demo-chi-soldier-field", "team": "Chicago Bears", "venue": "Soldier Field", "city": "Chicago", "state": "IL", "address": "1410 Special Olympics Dr, Chicago, IL", "lat": 41.8623, "lon": -87.6167, "zone": "America/Chicago"},
+    {"id": "demo-den-empower-field", "team": "Denver Broncos", "venue": "Empower Field at Mile High", "city": "Denver", "state": "CO", "address": "1701 Bryant St, Denver, CO", "lat": 39.7439, "lon": -105.0201, "zone": "America/Denver"},
+    {"id": "demo-sea-lumen-field", "team": "Seattle Seahawks", "venue": "Lumen Field", "city": "Seattle", "state": "WA", "address": "800 Occidental Ave S, Seattle, WA", "lat": 47.5952, "lon": -122.3316, "zone": "America/Los_Angeles"},
+
+    {"id": "demo-nyc-ubs-arena", "team": "New York Islanders", "venue": "UBS Arena", "city": "New York", "state": "NY", "address": "2400 Hempstead Tpke, Elmont, NY", "lat": 40.7114, "lon": -73.7254, "zone": "America/New_York"},
+    {"id": "demo-fll-amerant-bank-arena", "team": "Florida Panthers", "venue": "Amerant Bank Arena", "city": "Fort Lauderdale", "state": "FL", "address": "1 Panther Pkwy, Sunrise, FL", "lat": 26.1584, "lon": -80.3256, "zone": "America/New_York"},
+    {"id": "demo-pit-ppg-paints-arena", "team": "Pittsburgh Penguins", "venue": "PPG Paints Arena", "city": "Pittsburgh", "state": "PA", "address": "1001 Fifth Ave, Pittsburgh, PA", "lat": 40.4395, "lon": -79.9892, "zone": "America/New_York"},
+
+    {"id": "demo-atl-mercedes-benz-stadium", "team": "Atlanta United FC", "venue": "Mercedes-Benz Stadium", "city": "Atlanta", "state": "GA", "address": "1 AMB Dr NW, Atlanta, GA", "lat": 33.7554, "lon": -84.4008, "zone": "America/New_York"},
+    {"id": "demo-la-bmo-stadium", "team": "Los Angeles FC", "venue": "BMO Stadium", "city": "Los Angeles", "state": "CA", "address": "3939 S Figueroa St, Los Angeles, CA", "lat": 34.0128, "lon": -118.2841, "zone": "America/Los_Angeles"},
+    {"id": "demo-fll-chase-stadium", "team": "Inter Miami CF", "venue": "Chase Stadium", "city": "Fort Lauderdale", "state": "FL", "address": "1350 NW 55th St, Fort Lauderdale, FL", "lat": 26.1930, "lon": -80.1610, "zone": "America/New_York"},
+    {"id": "demo-aus-q2-stadium", "team": "Austin FC", "venue": "Q2 Stadium", "city": "Austin", "state": "TX", "address": "10414 McKalla Pl, Austin, TX", "lat": 30.3877, "lon": -97.7196, "zone": "America/Chicago"},
+    {"id": "demo-cin-tql-stadium", "team": "FC Cincinnati", "venue": "TQL Stadium", "city": "Cincinnati", "state": "OH", "address": "1501 Central Pkwy, Cincinnati, OH", "lat": 39.1112, "lon": -84.5222, "zone": "America/New_York"}
+  ],
+  "games": [
+    {"id": "demo-nba-01", "league": "NBA", "home": "New York Knicks", "away": "Boston Celtics", "venueId": "us-nyc-msg", "dayOffset": 3, "localTime": "19:30"},
+    {"id": "demo-nba-02", "league": "NBA", "home": "Miami Heat", "away": "Orlando Magic", "venueId": "us-mia-kaseya", "dayOffset": 5, "localTime": "19:30"},
+    {"id": "demo-nba-03", "league": "NBA", "home": "Dallas Mavericks", "away": "Denver Nuggets", "venueId": "us-dal-aac", "dayOffset": 7, "localTime": "19:30"},
+    {"id": "demo-nba-04", "league": "NBA", "home": "Los Angeles Lakers", "away": "Golden State Warriors", "venueId": "us-la-crypto", "dayOffset": 9, "localTime": "19:30"},
+    {"id": "demo-nba-05", "league": "NBA", "home": "Boston Celtics", "away": "Philadelphia 76ers", "venueId": "demo-bos-td-garden", "dayOffset": 12, "localTime": "19:30"},
+    {"id": "demo-nba-06", "league": "NBA", "home": "Chicago Bulls", "away": "Milwaukee Bucks", "venueId": "demo-chi-united-center", "dayOffset": 15, "localTime": "19:00"},
+    {"id": "demo-nba-07", "league": "NBA", "home": "Denver Nuggets", "away": "Phoenix Suns", "venueId": "demo-den-ball-arena", "dayOffset": 18, "localTime": "19:00"},
+    {"id": "demo-nba-08", "league": "NBA", "home": "Atlanta Hawks", "away": "New York Knicks", "venueId": "demo-atl-state-farm-arena", "dayOffset": 21, "localTime": "19:30"},
+
+    {"id": "demo-mlb-01", "league": "MLB", "home": "New York Yankees", "away": "Boston Red Sox", "venueId": "mlb-3313", "dayOffset": 4, "localTime": "19:05"},
+    {"id": "demo-mlb-02", "league": "MLB", "home": "Boston Red Sox", "away": "Baltimore Orioles", "venueId": "demo-bos-fenway-park", "dayOffset": 6, "localTime": "19:10"},
+    {"id": "demo-mlb-03", "league": "MLB", "home": "Chicago Cubs", "away": "St. Louis Cardinals", "venueId": "demo-chi-wrigley-field", "dayOffset": 8, "localTime": "13:20"},
+    {"id": "demo-mlb-04", "league": "MLB", "home": "Los Angeles Dodgers", "away": "San Francisco Giants", "venueId": "demo-la-dodger-stadium", "dayOffset": 10, "localTime": "19:10"},
+    {"id": "demo-mlb-05", "league": "MLB", "home": "Texas Rangers", "away": "Houston Astros", "venueId": "demo-dal-globe-life-field", "dayOffset": 13, "localTime": "19:05"},
+    {"id": "demo-mlb-06", "league": "MLB", "home": "Atlanta Braves", "away": "New York Mets", "venueId": "demo-atl-truist-park", "dayOffset": 16, "localTime": "19:20"},
+    {"id": "demo-mlb-07", "league": "MLB", "home": "Philadelphia Phillies", "away": "Washington Nationals", "venueId": "demo-phl-citizens-bank-park", "dayOffset": 19, "localTime": "18:45"},
+    {"id": "demo-mlb-08", "league": "MLB", "home": "Seattle Mariners", "away": "Athletics", "venueId": "demo-sea-t-mobile-park", "dayOffset": 22, "localTime": "18:40"},
+
+    {"id": "demo-nfl-01", "league": "NFL", "home": "New York Giants", "away": "Philadelphia Eagles", "venueId": "demo-nyc-metlife-stadium", "weekday": "SUNDAY", "week": 1, "localTime": "13:00"},
+    {"id": "demo-nfl-02", "league": "NFL", "home": "Indianapolis Colts", "away": "Houston Texans", "venueId": "demo-ind-lucas-oil-stadium", "weekday": "SUNDAY", "week": 1, "localTime": "13:00"},
+    {"id": "demo-nfl-03", "league": "NFL", "home": "Dallas Cowboys", "away": "Washington Commanders", "venueId": "demo-dal-att-stadium", "weekday": "SUNDAY", "week": 2, "localTime": "15:25"},
+    {"id": "demo-nfl-04", "league": "NFL", "home": "Miami Dolphins", "away": "Buffalo Bills", "venueId": "demo-mia-hard-rock-stadium", "weekday": "SUNDAY", "week": 2, "localTime": "13:00"},
+    {"id": "demo-nfl-05", "league": "NFL", "home": "New England Patriots", "away": "New York Jets", "venueId": "demo-bos-gillette-stadium", "weekday": "SUNDAY", "week": 3, "localTime": "13:00"},
+    {"id": "demo-nfl-06", "league": "NFL", "home": "Chicago Bears", "away": "Green Bay Packers", "venueId": "demo-chi-soldier-field", "weekday": "SUNDAY", "week": 3, "localTime": "12:00"},
+    {"id": "demo-nfl-07", "league": "NFL", "home": "Denver Broncos", "away": "Kansas City Chiefs", "venueId": "demo-den-empower-field", "weekday": "SUNDAY", "week": 4, "localTime": "14:25"},
+    {"id": "demo-nfl-08", "league": "NFL", "home": "Seattle Seahawks", "away": "San Francisco 49ers", "venueId": "demo-sea-lumen-field", "weekday": "SUNDAY", "week": 4, "localTime": "13:05"},
+
+    {"id": "demo-nhl-01", "league": "NHL", "home": "New York Islanders", "away": "New York Rangers", "venueId": "demo-nyc-ubs-arena", "dayOffset": 2, "localTime": "19:30"},
+    {"id": "demo-nhl-02", "league": "NHL", "home": "Boston Bruins", "away": "Montreal Canadiens", "venueId": "demo-bos-td-garden", "dayOffset": 6, "localTime": "19:00"},
+    {"id": "demo-nhl-03", "league": "NHL", "home": "Chicago Blackhawks", "away": "Detroit Red Wings", "venueId": "demo-chi-united-center", "dayOffset": 11, "localTime": "19:30"},
+    {"id": "demo-nhl-04", "league": "NHL", "home": "Colorado Avalanche", "away": "Minnesota Wild", "venueId": "demo-den-ball-arena", "dayOffset": 14, "localTime": "19:00"},
+    {"id": "demo-nhl-05", "league": "NHL", "home": "Florida Panthers", "away": "Tampa Bay Lightning", "venueId": "demo-fll-amerant-bank-arena", "dayOffset": 17, "localTime": "19:00"},
+    {"id": "demo-nhl-06", "league": "NHL", "home": "Dallas Stars", "away": "St. Louis Blues", "venueId": "us-dal-aac", "dayOffset": 20, "localTime": "19:00"},
+    {"id": "demo-nhl-07", "league": "NHL", "home": "Los Angeles Kings", "away": "Anaheim Ducks", "venueId": "us-la-crypto", "dayOffset": 23, "localTime": "19:00"},
+    {"id": "demo-nhl-08", "league": "NHL", "home": "Pittsburgh Penguins", "away": "Philadelphia Flyers", "venueId": "demo-pit-ppg-paints-arena", "dayOffset": 26, "localTime": "19:00"},
+
+    {"id": "demo-mls-01", "league": "MLS", "home": "New York City FC", "away": "New York Red Bulls", "venueId": "mlb-3313", "weekday": "SATURDAY", "week": 1, "localTime": "19:30"},
+    {"id": "demo-mls-02", "league": "MLS", "home": "Atlanta United FC", "away": "Orlando City SC", "venueId": "demo-atl-mercedes-benz-stadium", "weekday": "SATURDAY", "week": 1, "localTime": "19:30"},
+    {"id": "demo-mls-03", "league": "MLS", "home": "Seattle Sounders FC", "away": "Portland Timbers", "venueId": "demo-sea-lumen-field", "weekday": "SATURDAY", "week": 2, "localTime": "19:30"},
+    {"id": "demo-mls-04", "league": "MLS", "home": "Los Angeles FC", "away": "LA Galaxy", "venueId": "demo-la-bmo-stadium", "weekday": "SATURDAY", "week": 2, "localTime": "19:30"},
+    {"id": "demo-mls-05", "league": "MLS", "home": "Inter Miami CF", "away": "Nashville SC", "venueId": "demo-fll-chase-stadium", "weekday": "SATURDAY", "week": 3, "localTime": "19:30"},
+    {"id": "demo-mls-06", "league": "MLS", "home": "Austin FC", "away": "Houston Dynamo FC", "venueId": "demo-aus-q2-stadium", "weekday": "SATURDAY", "week": 3, "localTime": "19:30"},
+    {"id": "demo-mls-07", "league": "MLS", "home": "FC Cincinnati", "away": "Columbus Crew", "venueId": "demo-cin-tql-stadium", "weekday": "SATURDAY", "week": 4, "localTime": "19:30"},
+    {"id": "demo-mls-08", "league": "MLS", "home": "New England Revolution", "away": "Chicago Fire FC", "venueId": "demo-bos-gillette-stadium", "weekday": "SATURDAY", "week": 4, "localTime": "19:30"}
+  ]
+}

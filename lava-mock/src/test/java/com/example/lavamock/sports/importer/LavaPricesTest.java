@@ -42,30 +42,41 @@ class LavaPricesTest {
         assertEquals(Optional.empty(), VenuePages.from("More Options"));
     }
 
-    @Test void demoGamesFillAnEmptyRangeWithPricedSimulatedGames() throws Exception {
+    @Test void demoGamesGiveEightPricedGamesPerLeagueInEightStates() throws Exception {
         Path file = tmp.resolve("sports.db");
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         long now = Instant.now().getEpochSecond();
-        try (var writer = new SportsWriter(file, List.of(arena))) {
-            int seeded = writer.demoGames(List.of(arena), today, today.plusDays(30), now);
-            writer.finish("demo-games", seeded, now);
-            assertEquals(2, seeded);
-            assertEquals(2, writer.demoGames(List.of(arena), today, today.plusDays(30), now), "same ids, upserted");
-            writer.finish("demo-games", 0, now);
+        List<JsonNode> arenas;
+        try (var in = getClass().getResourceAsStream("/venues.json")) {
+            arenas = JSON.readValue(in, new tools.jackson.core.type.TypeReference<List<JsonNode>>() {});
+        }
+        try (var writer = new SportsWriter(file, arenas)) {
+            int seeded = writer.demoGames(today, today.plusDays(30), now, true);
+            writer.finish("demo", seeded, now);
+            assertEquals(40, seeded);
+            assertEquals(40, writer.demoGames(today, today.plusDays(30), now, true), "same ids, replaced");
+            writer.finish("demo", 40, now);
             writer.enrich("us-nyc-msg", "guide", JSON.valueToTree(Map.of("source", "https://example.test",
                     "items", List.of(Map.of("kind", "concession", "name", "Burger Stand")))), now);
             writer.finish("guide", 1, now);
         }
         var catalog = new SportsCatalog(file);
-        var games = catalog.games(today, today.plusDays(30), "NBA", null);
-        assertEquals(2, games.size());
+        for (String league : List.of("NBA", "MLB", "NFL", "NHL", "MLS")) {
+            var games = catalog.games(today, today.plusDays(30), league, null);
+            assertEquals(8, games.size(), league);
+            assertEquals(8, new HashSet<>(games.stream().map(g -> g.get("state")).toList()).size(), league + " states");
+            assertTrue(games.stream().allMatch(g -> g.get("venueAddress") != null && g.get("city") != null), league);
+        }
+        var games = catalog.games(today, today.plusDays(30), null, null);
+        assertTrue(games.stream().filter(g -> "NFL".equals(g.get("league")))
+                .allMatch(g -> LocalDate.parse((String) g.get("date")).getDayOfWeek() == DayOfWeek.SUNDAY));
         for (var game : games) {
             assertEquals(true, game.get("sample"));
             assertEquals(true, game.get("simulated"));
             @SuppressWarnings("unchecked") var price = (Map<String, Object>) game.get("ticketPrice");
             assertEquals("simulated", price.get("price_source"));
             assertEquals(true, price.get("simulated"));
-            assertTrue(((Number) price.get("price_cents")).longValue() >= 4500);
+            assertTrue(((Number) price.get("price_cents")).longValue() >= 1500);
         }
         @SuppressWarnings("unchecked") var prices = (List<Map<String, Object>>) catalog.venue("us-nyc-msg").get("prices");
         assertEquals(Set.of("concession", "lounge_pass"), new HashSet<>(prices.stream().map(p -> p.get("kind")).toList()));

@@ -54,7 +54,7 @@ public final class SportsImport {
             Path db = SportsPaths.database(System.getenv("SPORTS_DB_PATH"));
             for (int i = 0; i < args.length; i++) {
                 switch (args[i]) {
-                    case "nba","mlb","tickets","guide","food" -> tasks.add(args[i]);
+                    case "nba","mlb","tickets","guide","food","demo" -> tasks.add(args[i]);
                     case "--direct" -> direct = true;
                     case "--venue" -> venues.add(args[++i]);
                     case "--league" -> league = args[++i].toUpperCase(Locale.ROOT);
@@ -95,6 +95,7 @@ public final class SportsImport {
                         int count = switch (job) {
                             case "nba" -> writer.games(Schedules.nba(http,start,end,key(props,"BALLDONTLIE_API_KEY"),arenas),now);
                             case "mlb" -> writer.games(Schedules.mlb(http,start,end),now);
+                            case "demo" -> writer.demoGames(today, today.plusDays(30), now, true);
                             case "tickets" -> {
                                 String html = http.page(VenuePages.DIRECTORIES.get(league));
                                 yield writer.tickets(league,start,end,VenuePages.directory(league,html),
@@ -127,7 +128,7 @@ public final class SportsImport {
                     if (job.equals(lastSchedule)) {
                         // No real games in range (off-season, no key): seed labeled SIMULATED demo games.
                         try {
-                            int demo = writer.demoGames(arenas, today, end, now);
+                            int demo = writer.demoGames(today, end, now, false);
                             writer.finish("demo-games", demo, now);
                             if (demo > 0) System.err.println("No scheduled games in range; seeded " + demo
                                     + " SIMULATED demo games");
@@ -142,7 +143,7 @@ public final class SportsImport {
             return exit;
         } catch (Exception e) {
             System.err.println("Import setup failed ("+e.getClass().getSimpleName()+"). "
-                    +"collect nba|mlb|tickets|guide|food [--league NBA|MLB] [--venue ID] "
+                    +"collect nba|mlb|tickets|guide|food|demo [--league NBA|MLB] [--venue ID] "
                     +"[--start YYYY-MM-DD --end YYYY-MM-DD] [--db PATH] [--direct]");
             return 2;
         }

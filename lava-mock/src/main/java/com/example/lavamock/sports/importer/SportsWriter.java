@@ -88,46 +88,68 @@ final class SportsWriter implements AutoCloseable {
     }
 
     /**
-     * When no scheduled game falls in [today, end], seeds a few SIMULATED demo NBA games at the
-     * packaged arenas (sample=true, simulated=true) so tickets and prices still show. Returns how
-     * many were written (0 when real games exist).
+     * Writes the SIMULATED demo games from demo-games.json (8 per league: NBA, MLB, NFL, NHL, MLS, each in
+     * 8 states). Dates are offsets from today, so they never go stale. Without force, it only runs
+     * when no real scheduled game falls in [today, end]. Old demo-* games, their tickets and prices
+     * are replaced. Returns how many games were written (0 when skipped).
      */
-    int demoGames(List<JsonNode> arenas, LocalDate today, LocalDate end, long now) throws SQLException {
-        try (var stmt = db.prepareStatement("""
-                SELECT COUNT(*) FROM games WHERE day BETWEEN ? AND ?
-                AND json_extract(body,'$.status')='scheduled' AND id NOT LIKE 'demo-%'""")) {
-            stmt.setString(1, today.toString());
-            stmt.setString(2, end.toString());
-            try (var rows = stmt.executeQuery()) {
-                if (rows.next() && rows.getInt(1) > 0) return 0;
+    int demoGames(LocalDate today, LocalDate end, long now, boolean force) throws Exception {
+        if (!force) {
+            try (var stmt = db.prepareStatement("""
+                    SELECT COUNT(*) FROM games WHERE day BETWEEN ? AND ?
+                    AND json_extract(body,'$.status')='scheduled' AND id NOT LIKE 'demo-%'""")) {
+                stmt.setString(1, today.toString());
+                stmt.setString(2, end.toString());
+                try (var rows = stmt.executeQuery()) {
+                    if (rows.next() && rows.getInt(1) > 0) return 0;
+                }
             }
         }
-        String[] opponents = {"Boston Celtics","Orlando Magic","Denver Nuggets","Phoenix Suns","Chicago Bulls","Golden State Warriors"};
+        JsonNode seed;
+        try (var in = getClass().getResourceAsStream("/demo-games.json")) {
+            seed = JSON.readTree(in);
+        }
+        for (var v : seed.get("venues")) venue(v);
+        update("DELETE FROM tickets WHERE game_id LIKE 'demo-%'");
+        update("DELETE FROM prices WHERE kind='ticket' AND ref_id LIKE 'demo-%'");
+        update("DELETE FROM games WHERE id LIKE 'demo-%'");
         int count = 0;
-        for (int i = 0; i < arenas.size(); i++) {
-            var arena = arenas.get(i);
-            if (!arena.hasNonNull("team")) continue;
-            for (int k = 0; k < 2; k++) {
-                LocalDate day = today.plusDays(3 + i * 2L + k * 9L);
-                if (day.isAfter(end)) continue;
-                String venueId = arena.get("id").asString();
-                String id = "demo-" + venueId + "-" + day;
-                var game = JSON.createObjectNode().put("id", id).put("league", "NBA")
-                        .put("season", String.valueOf(day.getMonthValue() >= 9 ? day.getYear() : day.getYear() - 1))
-                        .put("home", arena.get("team").asString()).put("away", opponents[(i + k) % opponents.length])
-                        .put("startUtc", day.plusDays(1).atTime(0, 30).toInstant(ZoneOffset.UTC).toString())
-                        .put("date", day.toString()).put("status", "scheduled")
-                        .put("providerStatus", "SIMULATED demo game").put("venueId", venueId)
-                        .put("neutralSite", false).put("venueBasis", "demo")
-                        .put("source", "SIMULATED: LAVA demo seed (no real games in range)")
-                        .put("sample", true).put("simulated", true);
-                update("""
-                        INSERT INTO games VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                        day=excluded.day,venue_id=excluded.venue_id,body=excluded.body,observed=excluded.observed
-                        """, id, "NBA", day.toString(), venueId, game.toString(), now);
-                ticketPrice(game, now);
-                count++;
+        for (var g : seed.get("games")) {
+            LocalDate day;
+            if (g.hasNonNull("weekday")) {
+                var weekday = java.time.DayOfWeek.valueOf(g.get("weekday").asString());
+                day = today.plusDays(2).with(java.time.temporal.TemporalAdjusters.nextOrSame(weekday))
+                        .plusWeeks(g.path("week").asInt(1) - 1L);
+            } else {
+                day = today.plusDays(g.get("dayOffset").asInt());
             }
+            if (day.isAfter(end)) continue;
+            String venueId = g.get("venueId").asString();
+            JsonNode site;
+            try {
+                site = lookup(venueId);
+            } catch (IllegalArgumentException unknownVenue) {
+                continue; // a seed game whose venue is not in this catalog
+            }
+            var zone = java.time.ZoneId.of(site.path("zone").asString("America/New_York"));
+            var local = day.atTime(java.time.LocalTime.parse(g.get("localTime").asString())).atZone(zone);
+            String id = g.get("id").asString();
+            var game = JSON.createObjectNode().put("id", id).put("league", g.get("league").asString())
+                    .put("season", String.valueOf(day.getYear()))
+                    .put("home", g.get("home").asString()).put("away", g.get("away").asString())
+                    .put("startUtc", local.toInstant().toString())
+                    .put("startLocal", local.toOffsetDateTime().toString())
+                    .put("date", day.toString()).put("status", "scheduled")
+                    .put("providerStatus", "SIMULATED demo game").put("venueId", venueId)
+                    .put("neutralSite", false).put("venueBasis", "demo")
+                    .put("source", "SIMULATED: LAVA demo seed (demo-games.json)")
+                    .put("sample", true).put("simulated", true);
+            update("""
+                    INSERT INTO games VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                    day=excluded.day,venue_id=excluded.venue_id,body=excluded.body,observed=excluded.observed
+                    """, id, game.get("league").asString(), day.toString(), venueId, game.toString(), now);
+            ticketPrice(game, now);
+            count++;
         }
         return count;
     }
