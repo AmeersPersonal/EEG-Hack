@@ -96,6 +96,12 @@ public class BiltConnector {
     private List<McpTool> tools;
     private List<CatalogEntry> catalog;
 
+    @Value("${app.share.passcode:}")
+    private String sharePasscode = "";
+
+    @Value("${app.share.tools:}")
+    private String shareTools = "";
+
     /**
      * ============================================================================
      * @function: BiltConnector
@@ -146,7 +152,8 @@ public class BiltConnector {
      * [DEV SUMMARY]:
      *   Paginated tools/list: every tool Bilt advertises, permitted or not, cached until sign-in
      *   changes. A tool is permitted when its name is a valid model function name and it is
-     *   annotated readOnlyHint=true or listed in bilt.mcp.allowed-tools. Records gap
+     *   annotated readOnlyHint=true or listed in bilt.mcp.allowed-tools. While a share passcode
+     *   is set it must be both readOnlyHint=true and listed in app.share.tools. Records gap
      *   mcp.tools-withheld when any are not. Uses the rate limiter like every other call.
      *
      * [CLIENT / PRODUCT SUMMARY]:
@@ -158,6 +165,8 @@ public class BiltConnector {
         if (catalog != null) {
             return catalog;
         }
+        boolean sharing = !sharePasscode.isBlank();
+        Set<String> shared = Arrays.stream(shareTools.split(",")).map(String::trim).collect(Collectors.toSet());
         List<CatalogEntry> found = new ArrayList<>();
         int hidden = 0;
         String cursor = null;
@@ -167,6 +176,7 @@ public class BiltConnector {
                 String name = tool.path("name").asString("");
                 boolean readOnly = tool.path("annotations").path("readOnlyHint").asBoolean(false);
                 String reason = !name.matches("[a-zA-Z0-9_-]{1,64}") ? "name is not a valid function name"
+                        : sharing && !(readOnly && shared.contains(name)) ? "not shared with visitors (app.share.tools)"
                         : readOnly || allowedTools.contains(name) ? null
                         : "not annotated readOnlyHint=true and not in BILT_MCP_ALLOWED_TOOLS";
                 if (reason != null) {

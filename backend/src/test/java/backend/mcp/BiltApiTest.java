@@ -15,12 +15,10 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import backend.adapters.LavaConnector;
 import backend.gaps.GapLog;
-import backend.sports.SportsStore;
 
 /**
  * ============================================================================
@@ -50,28 +48,7 @@ class BiltApiTest {
             {"options":[{"iata":"BOS","city":"Boston, MA"}]}]}}""";
 
     private final BiltConnector bilt = mock(BiltConnector.class);
-    private final BiltApi api = new BiltApi(bilt, new LavaConnector(sportsUnavailable()), new GapLog());
-
-    /**
-     * ============================================================================
-     * @function: sportsUnavailable
-     * @module: mcp
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   A SportsStore whose games() throws 503, so LavaConnector falls back to the
-     *   bundled lava-sample.json events regardless of any local sports database.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Keeps this test on fixed sample events so it gives the same result on every machine.
-     * ============================================================================
-     */
-    private static SportsStore sportsUnavailable() {
-        SportsStore store = mock(SportsStore.class);
-        when(store.games(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
-                .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "no sports data in tests"));
-        return store;
-    }
+    private final BiltApi api = new BiltApi(bilt, new LavaConnector(), new GapLog());
 
     /**
      * ============================================================================
