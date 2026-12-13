@@ -69,7 +69,9 @@ public class TurnManager {
             Flow: if you already know enough to plan (what, when, who), go straight to offers. Otherwise \
             ask ONE short question with answer fields you fill in yourself (2-5 tappable options from \
             the data when possible, plus free text only if needed). After an offer is added or skipped, \
-            bring the next one. When the plan is complete, answer kind "done".
+            bring the next one. When the plan is complete, answer kind "done". Only the member's \
+            Add to cart button changes the cart: if they type that they want something added, show it \
+            as an offer, and never say it is in the cart unless their message starts with "Add ".
 
             Output: after any tool calls, reply with ONLY one JSON object, no prose, no code fences:
             {"kind":"question"|"offer"|"done","say":"...",

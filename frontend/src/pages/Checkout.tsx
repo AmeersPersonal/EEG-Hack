@@ -3,14 +3,14 @@ import * as api from '../api'
 import { Link, navigate } from '../router'
 import { dollars, useStore } from '../store'
 import type { CartItem, CheckoutSession, Partner, Purchase } from '../types'
-import { summarize } from './totals'
+import { isPriced, summarize } from './totals'
 
 // Three steps: review -> pay in Bilt Checkout -> done.
 // mode: 'live' = real Bilt staging session from the backend (pay on Bilt's hosted page);
 // 'sample' = backend offline; 'demo' = backend up but checkout not configured, so we preview
 // the flow locally (clearly labelled, no session, no money).
 type Mode = 'live' | 'sample' | 'demo'
-type Flow = { session: CheckoutSession; mode: Mode; items: CartItem[]; purchase: Purchase | null }
+type Flow = { session: CheckoutSession; mode: Mode; items: CartItem[]; purchase: Purchase | null; status?: string }
 type Step = 'review' | 'pay' | 'done'
 
 const FLOW_KEY = 'bilt-concierge-checkout'
@@ -28,6 +28,12 @@ function loadFlow(): Flow | null {
   }
 }
 
+/** The checkout still waiting for payment. A finished one is over: the next visit reviews the cart. */
+function openFlow(): Flow | null {
+  const flow = loadFlow()
+  return flow && !FINAL.includes(flow.status ?? 'OPEN') ? flow : null
+}
+
 function saveFlow(flow: Flow | null) {
   try {
     if (flow) sessionStorage.setItem(FLOW_KEY, JSON.stringify(flow))
@@ -38,9 +44,9 @@ function saveFlow(flow: Flow | null) {
 }
 
 export default function Checkout() {
-  const { cart, clearCart, remove } = useStore()
-  const [flow, setFlowState] = useState<Flow | null>(loadFlow)
-  const [status, setStatus] = useState<string>('OPEN')
+  const { cart, remove } = useStore()
+  const [flow, setFlowState] = useState<Flow | null>(openFlow)
+  const [status, setStatus] = useState<string>(flow?.status ?? 'OPEN')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
@@ -71,26 +77,26 @@ export default function Checkout() {
     if (flow && step === 'pay' && new Date(flow.session.expiresAt).getTime() < now) setStatus('EXPIRED')
   }, [flow, step, now])
 
-  // Paid: the order is done, so empty the cart right away (the flow keeps its own copy of the items)
+  // Keep the status with the flow, so leaving the page doesn't turn a paid order back into an open one.
+  useEffect(() => {
+    if (flow) saveFlow({ ...flow, status })
+  }, [flow, status])
+
+  // Paid: take what was paid for out of the cart (anything added since stays)
   // and re-read the points the backend booked for this session.
   useEffect(() => {
     if (status !== 'COMPLETED') return
-    clearCart()
+    flow?.items.forEach((c) => remove(c.id))
     if (flow?.mode === 'live') {
       api.purchase(flow.session.sessionId).then((p) => setFlow({ ...flow, purchase: p }), () => undefined)
     }
   }, [status])
 
   async function start(demo = false) {
-    if (t.blocked) return
+    if (t.blocked || busy) return // a second click while the first is still creating the session
     setBusy(true)
     setError(null)
-    const items = [...cart]
-    if (unpriced.length && !demo) {
-      setError('Some items have no price yet. Remove them to continue.')
-      setBusy(false)
-      return
-    }
+    const items = cart.filter(isPriced)
     if (demo) {
       setFlow({ mode: 'demo', items, purchase: null,
         session: { sessionId: 'demo-' + Math.random().toString(36).slice(2, 8), checkoutUrl: '', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() } })
@@ -109,7 +115,11 @@ export default function Checkout() {
     let purchase: Purchase | null = null
     if (res.live) {
       purchase = await api.purchase(res.data.sessionId).catch(() => null)
-      if (res.data.checkoutUrl) window.open(res.data.checkoutUrl, '_blank', 'noopener')
+      if (res.data.checkoutUrl) {
+        const tab = window.open(res.data.checkoutUrl, '_blank') // not 'noopener' here: that makes open() return null even on success
+        if (tab) tab.opener = null
+        else setError('Your browser blocked the Bilt tab. Use the Open Bilt Checkout link below.')
+      }
     }
     setFlow({ session: res.data, mode: res.live ? 'live' : 'sample', items, purchase })
     setStatus('OPEN')
@@ -151,9 +161,19 @@ export default function Checkout() {
     if (!keepCart) navigate('/')
   }
 
-  const items = flow?.items ?? cart
+  // The open session holds the cart as it was; say so if the cart has changed since.
+  const key = (list: CartItem[]) => JSON.stringify(list.filter(isPriced).map((c) => [c.id, c.priceCents]).sort())
+  const cartChanged = step === 'pay' && flow !== null && key(flow.items) !== key(cart)
+
+  function startOver() {
+    setFlow(null)
+    setStatus('OPEN')
+    setError(null)
+  }
+
+  const items = flow?.items ?? cart.filter(isPriced)
   const t = summarize(items)
-  const unpriced = cart.filter((c) => c.priceMissing || c.priceCents <= 0)
+  const unpriced = cart.filter((c) => !isPriced(c))
   const subtotal = (p: Partner) => cart.filter((c) => c.partner === p).reduce((s, c) => s + c.priceCents, 0)
   const redeemError = (p: Partner) => {
     const n = redeem[p] ?? 0
@@ -165,11 +185,11 @@ export default function Checkout() {
   const blocked = (['BILT', 'LAVA'] as Partner[]).some((p) => redeemError(p) != null)
   const redeemedCents = (['BILT', 'LAVA'] as Partner[]).reduce((s, p) => s + (redeemError(p) ? 0 : (redeem[p] ?? 0) * CENTS_PER_POINT), 0)
 
-  if (step === 'review' && t.blocked) {
+  if (step === 'review' && cart.length > 0 && t.blocked) {
     return (
       <section className="card empty">
-        <h2>Some items have no valid price</h2>
-        <p>Remove those items before checking out.</p>
+        <h2>Nothing here has a price yet</h2>
+        <p>There is nothing to pay for. These items stay in your cart.</p>
         <Link className="button" to="/cart">Back to cart</Link>
       </section>
     )
@@ -204,8 +224,7 @@ export default function Checkout() {
               {unpriced.length > 0 && (
                 <div className="notice">
                   <strong>{unpriced.length === 1 ? 'One item has' : `${unpriced.length} items have`} no price yet.</strong>
-                  <p className="muted small">We never send an unpriced item to Bilt as $0. Remove {unpriced.length === 1 ? 'it' : 'them'} to pay.</p>
-                  <ul className="list compact">{unpriced.map((c) => <li key={c.id}><span>{c.name}</span><button className="ghost" onClick={() => remove(c.id)}>Remove</button></li>)}</ul>
+                  <p className="muted small">Not charged: {unpriced.map((c) => c.name).join(', ')}. {unpriced.length === 1 ? 'It stays' : 'They stay'} in your cart.</p>
                 </div>
               )}
               <Points partners={(['BILT', 'LAVA'] as Partner[]).filter((p) => subtotal(p) > 0)} redeem={redeem} setRedeem={setRedeem} subtotal={subtotal} error={redeemError} />
@@ -219,7 +238,7 @@ export default function Checkout() {
               )}
               <div className="row end">
                 <Link className="button ghost" to="/cart">Back to cart</Link>
-                <button onClick={() => start()} disabled={busy || unpriced.length > 0 || blocked}>{busy ? 'Opening Bilt Checkout…' : 'Pay with Bilt'}</button>
+                <button onClick={() => start()} disabled={busy || blocked}>{busy ? 'Opening Bilt Checkout…' : 'Pay with Bilt'}</button>
               </div>
             </>
           )}
@@ -227,6 +246,13 @@ export default function Checkout() {
           {step === 'pay' && flow && (
             <>
               <h2>Pay with Bilt {flow.mode !== 'live' && <small className="tag">{flow.mode === 'demo' ? 'demo' : 'sample'}</small>}</h2>
+              {cartChanged && (
+                <div className="notice">
+                  <strong>Your cart changed since this checkout was opened.</strong>
+                  <p className="muted small">This payment still has the earlier items. Close its Bilt tab before starting again.</p>
+                  <button className="ghost" onClick={startOver} disabled={busy}>Check out the current cart</button>
+                </div>
+              )}
               <div className="bilt-frame">
                 <strong>Bilt Checkout</strong>
                 <p className="muted">
@@ -332,7 +358,7 @@ function Points({ partners, redeem, setRedeem, subtotal, error }: {
               <input type="number" min={0} max={max} step={1} inputMode="numeric" value={redeem[p] ?? ''} placeholder="0"
                 onChange={(e) => setRedeem({ ...redeem, [p]: e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
             </label>
-            <button type="button" className="ghost" onClick={() => setRedeem({ ...redeem, [p]: p === 'BILT' && subtotal(p) < BILT_POINTS_MIN_CENTS ? 0 : max })}>All</button>
+            <button type="button" className="ghost" onClick={() => setRedeem({ ...redeem, [p]: p === 'BILT' && subtotal(p) < BILT_POINTS_MIN_CENTS ? 0 : max })}>Use all</button>
             {problem && <p className="error small">{problem}</p>}
           </div>
         )

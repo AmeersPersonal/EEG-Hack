@@ -75,7 +75,7 @@ public class LavaConnector {
      * @module: adapters
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Fresh scheduled games with mapped locations, or bundled examples when unavailable.
+     *   Fresh scheduled games with mapped locations, or bundled examples when unavailable or none match.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   What is on.
@@ -85,7 +85,7 @@ public class LavaConnector {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         Instant now = Instant.now();
         try {
-            return sports.games(today.minusDays(1), today.plusDays(30), null, null).stream()
+            List<Event> upcoming = sports.games(today.minusDays(1), today.plusDays(30), null, null).stream()
                     .filter(g -> "scheduled".equals(g.get("status")) && Boolean.FALSE.equals(g.get("stale")))
                     .filter(g -> g.get("startUtc") instanceof String t && Instant.parse(t).isAfter(now))
                     .filter(g -> g.get("venueId") != null)
@@ -93,6 +93,8 @@ public class LavaConnector {
                             (String) g.get("venueName"), (String) g.get("city"), (String) g.get("date"),
                             "assumed_home".equals(g.get("venueBasis")) ? "Home venue unconfirmed" : "", false))
                     .toList();
+            // An import can succeed yet hold no upcoming games (no NBA key, MLB off-season)
+            return upcoming.isEmpty() ? List.copyOf(events) : upcoming;
         } catch (ResponseStatusException unavailable) {
             return List.copyOf(events);
         }

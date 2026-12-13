@@ -71,19 +71,47 @@ export async function authStatus(): Promise<boolean | null> {
 
 /**
  * GET /auth/login -> { authorizationUrl }. Opens Bilt's sign-in in a new tab; Bilt then calls the
- * backend's loopback callback, which says "you can close this tab". Returns false if it couldn't start.
+ * backend's loopback callback, which says "you can close this tab". Returns null once started, else
+ * the reason to show. The hosted and shared demos answer 403: they never allow sign-in.
  */
-export async function login(): Promise<boolean> {
+export async function login(): Promise<string | null> {
   const tab = window.open('', '_blank')
   try {
-    const { authorizationUrl } = await request<{ authorizationUrl: string }>('/auth/login')
+    const res = await fetch(`${BASE}/auth/login`)
+    if (res.status === 403) {
+      tab?.close()
+      return "Bilt sign-in is off in this demo. It only works on the computer running the app."
+    }
+    if (!res.ok) throw new Error(res.statusText)
+    const { authorizationUrl } = (await res.json()) as { authorizationUrl: string }
     if (tab) tab.location.href = authorizationUrl
     else window.location.href = authorizationUrl
-    return true
+    return null
   } catch {
     tab?.close()
+    return "Couldn't start Bilt sign-in. Is the backend running?"
+  }
+}
+
+/** True on the hosted demo when a presenter passcode is configured. */
+export async function presenterMode(): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/auth/status`)
+    return res.ok && ((await res.json()) as { presenter?: boolean }).presenter === true
+  } catch {
     return false
   }
+}
+
+/** A presenter-only call on the hosted demo. Throws an Error whose message can be shown. */
+export async function presenter<T>(path: string, passcode: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', 'X-Demo-Passcode': passcode },
+  })
+  if (res.ok) return res.json() as Promise<T>
+  const body = await res.json().catch(() => null)
+  throw new Error(body?.detail ?? (res.status === 401 ? 'Wrong passcode.' : `Request failed (${res.status}).`))
 }
 
 export async function logout(): Promise<void> {
@@ -170,7 +198,7 @@ const wholeNumbers = (o: Partial<Record<Partner, number>>) =>
  */
 export const createCheckout = (items: Item[], redeemPoints: Partial<Record<Partner, number>> = {}, earn?: Earn) =>
   withFallback<CheckoutSession>(
-    () => request('/checkout/sessions', { method: 'POST', headers: CONCIERGE, body: JSON.stringify({ items: items.map((i) => ({ ...i, amountCents: Math.round(i.amountCents) })), redeemPoints: wholeNumbers(redeemPoints), ...(earn ? { earn } : {}) }) }),
+    () => request('/checkout/sessions', { method: 'POST', headers: CONCIERGE, body: JSON.stringify({ items: items.map((i) => ({ ...i, description: i.description.slice(0, 100), amountCents: Math.round(i.amountCents) })), redeemPoints: wholeNumbers(redeemPoints), ...(earn ? { earn } : {}) }) }),
     () => ({ sessionId: 'sample-session', checkoutUrl: '', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() }),
   )
 
