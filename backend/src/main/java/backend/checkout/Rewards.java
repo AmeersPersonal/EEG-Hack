@@ -130,6 +130,7 @@ public class Rewards {
 
     private final Map<Partner, Long> pointsPerDollar = new EnumMap<>(Partner.class);
     private final long centsPerPoint;
+    private final long biltMinRedeemSubtotalCents;
     private final Map<Partner, Account> accounts = new EnumMap<>(Partner.class);
     private final Map<String, Purchase> purchases = new LinkedHashMap<>();
     private PartnerEarnings partnerEarnings;
@@ -140,21 +141,42 @@ public class Rewards {
      * @module: checkout
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Reads the demo rates and opens both accounts at zero.
+     *   Rates only, with no Bilt redemption minimum. For tests that are not about the minimum.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Sets how fast points are earned and what they are worth.
      * ============================================================================
      */
+    public Rewards(long biltRate, long lavaRate, long centsPerPoint) {
+        this(biltRate, lavaRate, centsPerPoint, 0);
+    }
+
+    /**
+     * ============================================================================
+     * @function: Rewards (with Bilt minimum)
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Reads the demo rates and the Bilt redemption minimum (rewards.bilt.min-redeem-subtotal-cents,
+     *   0 turns it off) and opens both accounts at zero. Throws on negative values.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Sets how fast points are earned, what they are worth, and the smallest Bilt purchase
+     *   that points can be used on (like Bilt's Shop With Points minimum).
+     * ============================================================================
+     */
+    @Autowired
     public Rewards(@Value("${rewards.bilt.points-per-dollar:1}") long biltRate,
                    @Value("${rewards.lava.points-per-dollar:1}") long lavaRate,
-                   @Value("${rewards.cents-per-point:1}") long centsPerPoint) {
-        if (biltRate < 0 || lavaRate < 0 || centsPerPoint < 1) {
-            throw new IllegalStateException("Reward rates must be zero or more, and a point worth at least 1 cent.");
+                   @Value("${rewards.cents-per-point:1}") long centsPerPoint,
+                   @Value("${rewards.bilt.min-redeem-subtotal-cents:1001}") long biltMinRedeemSubtotalCents) {
+        if (biltRate < 0 || lavaRate < 0 || centsPerPoint < 1 || biltMinRedeemSubtotalCents < 0) {
+            throw new IllegalStateException("Reward rates and minimums must be zero or more, and a point worth at least 1 cent.");
         }
         pointsPerDollar.put(Partner.BILT, biltRate);
         pointsPerDollar.put(Partner.LAVA, lavaRate);
         this.centsPerPoint = centsPerPoint;
+        this.biltMinRedeemSubtotalCents = biltMinRedeemSubtotalCents;
         for (Partner partner : Partner.values()) {
             accounts.put(partner, new Account(0, 0));
         }
@@ -215,7 +237,7 @@ public class Rewards {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Splits items by partner and checks amounts and points without changing any balance. 400 for
-     *   bad input, 409 for too few points.
+     *   bad input or for Bilt points on a Bilt subtotal under the minimum, 409 for too few points.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   Works out the split before a payment is started.
@@ -241,6 +263,10 @@ public class Rewards {
             long redeem = requested == null ? 0 : requested;
             if (redeem < 0 || redeem > subtotal / centsPerPoint) {
                 throw bad(partner + " points can only cover " + partner + " items, up to their price.");
+            }
+            if (redeem > 0 && partner == Partner.BILT && subtotal < biltMinRedeemSubtotalCents) {
+                throw bad("Bilt Points can only be used on Bilt items totaling at least "
+                        + dollars(biltMinRedeemSubtotalCents) + ".");
             }
             if (redeem > accounts.get(partner).points()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough " + partner + " points.");
@@ -438,6 +464,22 @@ public class Rewards {
      */
     private static ResponseStatusException bad(String reason) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+    }
+
+    /**
+     * ============================================================================
+     * @function: dollars
+     * @module: checkout
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Formats whole cents as "$D.CC" for error messages (non-negative input).
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Shows an amount as a price, like $10.01.
+     * ============================================================================
+     */
+    static String dollars(long cents) {
+        return String.format("$%d.%02d", cents / 100, cents % 100);
     }
 
     /**

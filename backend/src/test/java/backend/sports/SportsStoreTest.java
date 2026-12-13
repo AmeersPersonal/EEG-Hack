@@ -61,7 +61,8 @@ class SportsStoreTest {
             s.execute("INSERT INTO enrichment VALUES ('msg','food','{\"items\":[1]}'," + now + ")");
             s.execute("INSERT INTO tickets VALUES ('nba-1','{\"priceRanges\":[1]}'," + (now-4000) + ")");
         }
-        var api = new SportsController(store, new DemoData(true, dir.toString()));
+        var api = new SportsController(store, new DemoData(true, dir.toString()),
+                new SportsRefresher(false, "", dir.resolve("sports.db").toString(), args -> 0));
         assertEquals(1, ((List<?>)api.schedule("LVA-2003", date, date).get("games")).size());
         assertEquals(0, ((List<?>)api.schedule("LVA-2002", date, date).get("games")).size());
         assertThrows(ResponseStatusException.class, () -> api.schedule("absent", date, date));
