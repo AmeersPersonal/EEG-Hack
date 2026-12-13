@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
+import { Link } from '../router'
 import { dollars, useStore } from '../store'
+import { SKINS, skinById } from '../pigeon/look'
+import { isUnlocked } from '../pigeon/tiers'
 import type { Accounts, Gap, PartnerEarnings, TeamPoints } from '../types'
-import { OUTFITS, readyOutfits } from '../pigeon/look'
 
 export default function Account() {
   const { online, signedIn, refreshAuth, signIn, signInError, fanId, refreshFan } = useStore()
@@ -11,26 +13,29 @@ export default function Account() {
   const [team, setTeam] = useState<TeamPoints | null>(null)
   const [earned, setEarned] = useState<PartnerEarnings | null>(null)
 
+  const [loadFailed, setLoadFailed] = useState(false)
   useEffect(() => {
     if (!online) return
-    api.rewards().then(setAccounts, () => setAccounts(null))
-    api.gaps().then(setGaps, () => setGaps(null))
+    let stale = false
+    Promise.all([api.rewards(), api.gaps()]).then(([a, g]) => { if (!stale) { setAccounts(a); setGaps(g); setLoadFailed(false) } }, () => { if (!stale) setLoadFailed(true) })
+    return () => { stale = true }
   }, [online])
 
   useEffect(() => {
     if (!online || !fanId) return
-    api.teamPoints(fanId).then(setTeam, () => setTeam(null))
-    api.partnerEarnings(fanId).then(setEarned, () => setEarned(null))
+    let stale = false
+    Promise.all([api.teamPoints(fanId), api.partnerEarnings(fanId)]).then(([t, e]) => { if (!stale) { setTeam(t); setEarned(e) } }, () => { if (!stale) { setTeam(null); setEarned(null) } })
+    return () => { stale = true }
   }, [online, fanId])
 
   return (
     <div className="stack">
-    <LookCard />
-    {online && <LavaCard fanId={fanId} refreshFan={refreshFan} />}
+    <CustomizeCard />
+    {online && <LavaCard key={fanId ?? 'none'} fanId={fanId} refreshFan={refreshFan} />}
     <div className="two">
       <section className="card">
         <h2>Bilt account</h2>
-        {!online ? <p className="muted">Backend offline.</p> : signedIn ? (
+        {online === null ? <p className="muted">Checking…</p> : !online ? <p className="muted">Backend offline. It will reconnect on its own.</p> : signedIn ? (
           <>
             <p>Connected. The concierge can read your Bilt account (read-only).</p>
             <button className="ghost" onClick={() => api.logout().then(refreshAuth)}>Sign out</button>
@@ -75,55 +80,35 @@ export default function Account() {
         )}
       </section>
 
-      <section className="card">
-        <h2>What Bilt's APIs couldn't do yet</h2>
+      <details className="card dev-notes">
+        <summary><h2>Developer notes: what Bilt's APIs couldn't do yet</h2></summary>
         <p className="muted small">Logged automatically by the backend: our product roadmap for the judges.</p>
-        {!gaps ? <p className="muted">{online ? 'Loading…' : 'Backend offline.'}</p> : gaps.length === 0 ? <p className="muted">Nothing logged yet.</p> : (
+        {loadFailed ? <p className="error small">Couldn't load. Reload the page to try again.</p>
+          : !gaps ? <p className="muted">{online === false ? 'Backend offline.' : 'Loading…'}</p> : gaps.length === 0 ? <p className="muted">Nothing logged yet.</p> : (
           <ul className="list">
             {gaps.map((g) => (
               <li key={g.id}><div className="grow"><strong>{g.description}</strong><span className="muted">{g.area} · seen {g.count}×</span></div></li>
             ))}
           </ul>
         )}
-      </section>
+      </details>
     </div>
     </div>
   )
 }
 
-/** Name the pigeon and pick its outfit. The live pigeon stands in this card as the preview. */
-function LookCard() {
-  const { look, setLook } = useStore()
-  const [ready, setReady] = useState<Set<string> | null>(null)
-  useEffect(() => {
-    readyOutfits().then(setReady)
-  }, [])
+/** Entry to the Customize page: the member's tier and how many skins it unlocks. */
+function CustomizeCard() {
+  const { look, tier, points, wornSkin } = useStore()
+  const open = SKINS.filter((s) => isUnlocked(s.tier, tier.id)).length
   return (
-    <section className="card look-card">
-      <div className="look-preview" aria-hidden="true"><div id="pigeon-perch" data-size="215" /></div>
-      <div className="stack-sm">
+    <section className="card custom-entry">
+      <div>
         <h2>Your concierge</h2>
-        <label className="field">
-          <span className="label">Name</span>
-          <input value={look.name} maxLength={16} onChange={(e) => setLook({ ...look, name: e.target.value })}
-            onBlur={() => !look.name.trim() && setLook({ ...look, name: 'Coo' })} />
-        </label>
-        <div className="field">
-          <span className="label">Outfit{ready && ready.size < OUTFITS.length ? ` · ${ready.size} of ${OUTFITS.length} ready` : ''}</span>
-          <div className="chips">
-            {OUTFITS.map((o) => {
-              const on = look.outfit === o.id
-              const soon = ready != null && !ready.has(o.id)
-              return (
-                <button key={o.id} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} disabled={soon}
-                  title={soon ? 'Coming soon' : undefined} onClick={() => setLook({ ...look, outfit: o.id })}>
-                  {o.name}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        <p><strong>{look.name}</strong> in {skinById(wornSkin)?.name ?? 'Tuxedo'}</p>
+        <p className="muted small">{tier.name} tier · {points.total.toLocaleString()} points · {open} of {SKINS.length} skins unlocked</p>
       </div>
+      <Link className="button" to="/customize">Customize</Link>
     </section>
   )
 }
@@ -135,8 +120,10 @@ function LavaCard({ fanId, refreshFan }: { fanId: string | null; refreshFan: () 
   const [scope, setScope] = useState<api.ConsentScope>('profile_and_checkins')
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  useEffect(() => { if (fanId) setFan(fanId) }, [fanId]) // the linked fan arrives after the first paint
 
   async function link() {
+    if (busy) return
     setBusy(true)
     setMsg(null)
     try {
@@ -150,7 +137,7 @@ function LavaCard({ fanId, refreshFan }: { fanId: string | null; refreshFan: () 
   }
 
   return (
-    <section className="card">
+    <form className="card" onSubmit={(e) => { e.preventDefault(); void link() }}>
       <h2>Team account <small className="tag">simulated</small></h2>
       {fanId ? <p>Linked to fan <code>{fanId}</code>. Perks, team points and dining earning use this profile.</p>
         : <p className="muted">Not linked yet. Link your Bilt member to a team profile to see perks and earn at dining partners.</p>}
@@ -162,15 +149,15 @@ function LavaCard({ fanId, refreshFan }: { fanId: string | null; refreshFan: () 
         <span className="label">What the concierge may use</span>
         <div className="chips">
           {([['profile_only', 'Profile'], ['profile_and_checkins', 'Profile + check-ins'], ['full', 'Everything']] as const).map(([v, label]) => (
-            <button key={v} type="button" className={`chip ${scope === v ? 'on' : ''}`} aria-pressed={scope === v} onClick={() => setScope(v)}>{label}</button>
+            <button key={v} type="button" className={`chip ${scope === v ? 'on' : ''}`} aria-pressed={scope === v} onClick={() => setScope(v)}>{scope === v ? '✓ ' : ''}{label}</button>
           ))}
         </div>
         <p className="muted small">Earning Bilt Points at a dining partner needs "Profile + check-ins" or "Everything".</p>
       </div>
       <div className="row end">
         {msg && <span className="muted small grow">{msg}</span>}
-        <button onClick={link} disabled={busy || !member.trim() || !fan.trim()}>{fanId ? 'Update link' : 'Link accounts'}</button>
+        <button type="submit" disabled={busy || !member.trim() || !fan.trim()}>{fanId ? 'Update link' : 'Link accounts'}</button>
       </div>
-    </section>
+    </form>
   )
 }

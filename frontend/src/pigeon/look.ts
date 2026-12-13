@@ -1,42 +1,37 @@
-// The member's pigeon: its name and outfit. Kept in this browser only.
-// Outfits are texture swaps on the same model and rig (pigeon/bake_outfit.py makes them from Tripo retextures).
+// The member's pigeon: its name and skin. Kept in this browser only.
+// Skins are texture swaps on the same model and rig (pigeon/bake_skin_pack.py bakes them). They are free:
+// the member's tier (from their points, see tiers.ts) decides which ones are unlocked.
 
-export type Outfit = { id: string; name: string }
+import type { TierId } from './tiers'
 
-/** All 20 outfits. One is live until its texture exists at /outfits/<id>.jpg (see pigeon/OUTFITS.md). */
-export const OUTFITS: Outfit[] = [
-  { id: 'tux', name: 'Tuxedo' },
-  { id: 'business_casual', name: 'Business casual' },
-  { id: 'spy', name: 'Spy' },
-  { id: 'basketball', name: 'Basketball' },
-  { id: 'football', name: 'Football' },
-  { id: 'soccer', name: 'Soccer' },
-  { id: 'tennis', name: 'Tennis' },
-  { id: 'golf', name: 'Golf' },
-  { id: 'chef', name: 'Chef' },
-  { id: 'hoodie', name: 'Hoodie' },
-  { id: 'varsity', name: 'Varsity jacket' },
-  { id: 'denim', name: 'Denim' },
-  { id: 'biker', name: 'Biker leather' },
-  { id: 'hawaiian', name: 'Hawaiian shirt' },
-  { id: 'ski', name: 'Ski' },
-  { id: 'pilot', name: 'Pilot' },
-  { id: 'astronaut', name: 'Astronaut' },
-  { id: 'rockstar', name: 'Rockstar' },
-  { id: 'cozy_sweater', name: 'Cozy sweater' },
-  { id: 'royal', name: 'Royal' },
+export type Skin = { id: string; name: string; tier: TierId; swatch: string }
+
+export const SKINS: Skin[] = [
+  { id: 'tux', name: 'Tuxedo', tier: 'blue', swatch: '#302c32' },
+  { id: 'ivory', name: 'Ivory', tier: 'blue', swatch: '#c4beae' },
+  { id: 'navy', name: 'Navy', tier: 'blue', swatch: '#1f2e63' },
+  { id: 'burgundy', name: 'Burgundy', tier: 'silver', swatch: '#731932' },
+  { id: 'emerald', name: 'Emerald', tier: 'silver', swatch: '#1d6044' },
+  { id: 'pinstripe', name: 'Pinstripe', tier: 'silver', swatch: '#3b3d46' },
+  { id: 'denim', name: 'Denim', tier: 'gold', swatch: '#315985' },
+  { id: 'camouflage', name: 'Camouflage', tier: 'gold', swatch: '#60663a' },
+  { id: 'varsity', name: 'Varsity', tier: 'gold', swatch: '#5562a1' },
+  { id: 'gold', name: 'Gold lame', tier: 'platinum', swatch: '#ae7e25' },
+  { id: 'cyberpunk', name: 'Cyberpunk', tier: 'platinum', swatch: '#2d3343' },
 ]
 
 export type Look = { name: string; outfit: string }
 export const DEFAULT_LOOK: Look = { name: 'Coo', outfit: 'tux' }
 const KEY = 'bilt-concierge-pigeon'
 
-export const outfitUrl = (id: string) => `/outfits/${id}.jpg`
+export const skinUrl = (id: string) => `/outfits/${id}.jpg`
+export const skinById = (id: string) => SKINS.find((s) => s.id === id)
 
 export function loadLook(): Look {
   try {
     const raw = localStorage.getItem(KEY)
-    return raw ? { ...DEFAULT_LOOK, ...(JSON.parse(raw) as Partial<Look>) } : DEFAULT_LOOK
+    const look = raw ? { ...DEFAULT_LOOK, ...(JSON.parse(raw) as Partial<Look>) } : DEFAULT_LOOK
+    return skinById(look.outfit) ? look : { ...look, outfit: DEFAULT_LOOK.outfit } // a skin that no longer exists
   } catch {
     return DEFAULT_LOOK
   }
@@ -48,19 +43,4 @@ export function saveLook(look: Look) {
   } catch {
     // storage unavailable: the look lasts until the page closes
   }
-}
-
-/** Which outfit textures exist yet (the dev server answers missing files with the page, so check the type). */
-export async function readyOutfits(): Promise<Set<string>> {
-  const found = await Promise.all(
-    OUTFITS.map(async (o) => {
-      try {
-        const r = await fetch(outfitUrl(o.id), { method: 'HEAD' })
-        return r.ok && (r.headers.get('content-type') ?? '').startsWith('image/') ? o.id : null
-      } catch {
-        return null
-      }
-    }),
-  )
-  return new Set(found.filter((x): x is string => x != null))
 }

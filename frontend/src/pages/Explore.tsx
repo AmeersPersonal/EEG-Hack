@@ -12,15 +12,20 @@ type Tab = 'games' | 'events' | 'picks'
 export default function Explore() {
   const { online } = useStore()
   const [tab, setTab] = useState<Tab>('games')
-  if (!online) return <section className="card empty"><h2>Explore</h2><p className="muted">Backend offline.</p></section>
+  if (online === null) return <section className="card empty"><p className="muted">Checking…</p></section>
+  if (!online) return <section className="card empty"><h2>Explore</h2><p className="muted">Backend offline. It will reconnect on its own.</p></section>
   return (
     <div className="stack">
-      <div className="chips" role="tablist" aria-label="Explore">
-        {([['games', 'Games'], ['events', 'Events and perks'], ['picks', 'Picks for you']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`chip ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}>{label}</button>
-        ))}
-        <Link className="chip" to="/trips">Trips</Link>
-        <Link className="chip" to="/gameday">Game day</Link>
+      <div className="explore-bar">
+        <div className="chips" role="group" aria-label="What to browse">
+          {([['games', 'Games'], ['events', 'Events and perks'], ['picks', 'Picks for you']] as const).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={tab === id} className={`chip ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}>{tab === id ? '✓ ' : ''}{label}</button>
+          ))}
+        </div>
+        <div className="chips">
+          <Link className="tablink" to="/trips">Trips →</Link>
+          <Link className="tablink" to="/gameday">Game day →</Link>
+        </div>
       </div>
       {tab === 'games' && <Games />}
       {tab === 'events' && <Events />}
@@ -51,14 +56,21 @@ function Games() {
   const [games, setGames] = useState<api.Game[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const [attempt, setAttempt] = useState(0)
+
+  // Typing a team name waits for a pause, and an older answer never overwrites a newer one.
   useEffect(() => {
+    let stale = false
     setGames(null)
     setError(null)
-    const load = mine && fanId
-      ? api.fanGames(fanId).then((r) => r.games ?? [])
-      : api.sportsGames({ league, team: team.trim() })
-    load.then(setGames, (e) => setError(e instanceof Error ? e.message : String(e)))
-  }, [mine, fanId, league, team])
+    const timer = window.setTimeout(() => {
+      const load = mine && fanId
+        ? api.fanGames(fanId).then((r) => r.games ?? [])
+        : api.sportsGames({ league, team: team.trim() })
+      load.then((g) => { if (!stale) setGames(g) }, (e) => { if (!stale) setError(e instanceof Error ? e.message : String(e)) })
+    }, mine ? 0 : 300)
+    return () => { stale = true; window.clearTimeout(timer) }
+  }, [mine, fanId, league, team, attempt])
 
   return (
     <section className="card">
@@ -75,7 +87,12 @@ function Games() {
             <input value={team} onChange={(e) => setTeam(e.target.value)} placeholder="Miami Heat" /></label>
         </>}
       </div>
-      {error && <p className="error small">{error}</p>}
+      {error && (
+        <div className="notice" role="alert">
+          <p>Games aren't loading right now.</p>
+          <button type="button" className="ghost small-btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </div>
+      )}
       {!games && !error && <p className="muted">Loading…</p>}
       {games && games.length === 0 && <p className="muted">No games in the next few weeks. The schedule cache may be empty or switched off.</p>}
       {games && games.length > 0 && (

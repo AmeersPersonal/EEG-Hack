@@ -82,7 +82,7 @@ export default function Checkout() {
   }, [status])
 
   async function start(demo = false) {
-    if (t.blocked) return
+    if (t.blocked || busy) return // a second click while the first is still creating the session
     setBusy(true)
     setError(null)
     const items = [...cart]
@@ -109,7 +109,11 @@ export default function Checkout() {
     let purchase: Purchase | null = null
     if (res.live) {
       purchase = await api.purchase(res.data.sessionId).catch(() => null)
-      if (res.data.checkoutUrl) window.open(res.data.checkoutUrl, '_blank', 'noopener')
+      if (res.data.checkoutUrl) {
+        const tab = window.open(res.data.checkoutUrl, '_blank') // not 'noopener' here: that makes open() return null even on success
+        if (tab) tab.opener = null
+        else setError('Your browser blocked the Bilt tab. Use the Open Bilt Checkout link below.')
+      }
     }
     setFlow({ session: res.data, mode: res.live ? 'live' : 'sample', items, purchase })
     setStatus('OPEN')
@@ -332,7 +336,7 @@ function Points({ partners, redeem, setRedeem, subtotal, error }: {
               <input type="number" min={0} max={max} step={1} inputMode="numeric" value={redeem[p] ?? ''} placeholder="0"
                 onChange={(e) => setRedeem({ ...redeem, [p]: e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
             </label>
-            <button type="button" className="ghost" onClick={() => setRedeem({ ...redeem, [p]: p === 'BILT' && subtotal(p) < BILT_POINTS_MIN_CENTS ? 0 : max })}>All</button>
+            <button type="button" className="ghost" onClick={() => setRedeem({ ...redeem, [p]: p === 'BILT' && subtotal(p) < BILT_POINTS_MIN_CENTS ? 0 : max })}>Use all</button>
             {problem && <p className="error small">{problem}</p>}
           </div>
         )
