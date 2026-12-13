@@ -49,7 +49,7 @@ export function describe(input: TurnInput): string {
 
 /** The concierge backend's "no AI key" error is not something a member can act on. */
 export const readable = (reason: string) =>
-  reason.includes('GEMINI_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : reason
+  reason.includes('_API_KEY') ? 'The concierge is temporarily unavailable. Try again in a moment.' : reason
 
 /** What the member decided about an offer, read from typed entries (older saved sessions fall back to the text). */
 export function decisionFor(entries: Entry[], index: number, offerTitle: string): 'added' | 'skipped' | null {
