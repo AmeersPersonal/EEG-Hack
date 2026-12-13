@@ -58,7 +58,7 @@ export default function Main() {
         {started && <button type="button" className="ghost small-btn newplan" onClick={restart}>New plan</button>}
 
         <div className="stage-pigeon">
-          {mode === 'plan' && shown && (
+          {mode === 'plan' && shown && phone && (
             <div className="slot-plan pop" key={shown.key}><Dialogue shown={shown} entries={entries} plan /></div>
           )}
           <Perch size={perchSize} peek={perchPeek} tuck={tuck} />
@@ -78,7 +78,13 @@ export default function Main() {
               {busy && slow && <p className="still" role="status">Still working on it…</p>}
             </div>
           )}
-          <Composer />
+          {mode === 'plan' && !phone ? (
+            // His line sits right above the field, so a long one never moves the pigeon or the list.
+            <div className="plan-dock">
+              {shown && <div className="slot-plan dock-bubble pop" key={shown.key}><Dialogue shown={shown} entries={entries} plan /></div>}
+              <Composer />
+            </div>
+          ) : <Composer />}
         </div>
       </div>
 
@@ -149,8 +155,11 @@ function Dialogue({ shown, entries, plan = false, ghost = false }: { shown: Show
       </div>
     )
   }
+  // The longer his line, the smaller it is set, so it stays a short bubble.
+  const len = (turn.say?.length ?? 0) + (turn.question?.prompt?.length ?? 0)
+  const fit = len > 520 ? ' len-xl' : len > 320 ? ' len-l' : len > 180 ? ' len-m' : ''
   return (
-    <div className="dialogue">
+    <div className={`dialogue${fit}`}>
       {turn.kind === 'question' && !plan && <p className="step">Question {entries.slice(0, shown.index + 1).filter((e) => e.from === 'concierge' && e.turn.kind === 'question').length}</p>}
       {turn.say && <div className="say"><Rich text={turn.say} /></div>}
       {turn.kind === 'question' && turn.question?.prompt && turn.question.prompt !== turn.say && <p className="ask">{turn.question.prompt}</p>}
@@ -296,7 +305,8 @@ function Done({ turn, cartCount }: { turn: Turn; cartCount?: number }) {
     <div className="sheet done">
       <p className="muted">{count ? `${count} in your cart. Nothing is charged until you check out.` : turn.say ? 'Nothing in your cart yet.' : ''}</p>
       <div className="actions">
-        {count > 0 && <Link className="button small-btn" to="/cart">Review cart</Link>}
+        {count > 0 && <Link className="button ghost small-btn" to="/cart">Review cart</Link>}
+        {count > 0 && <Link className="button small-btn" to="/checkout">Go to checkout</Link>}
       </div>
     </div>
   )

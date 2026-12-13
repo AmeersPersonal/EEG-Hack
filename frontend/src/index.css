@@ -700,3 +700,19 @@ main:focus, main:focus-visible, [tabindex='-1']:focus, [tabindex='-1']:focus-vis
 /* Composer focus: a thicker inner ring instead of an outer outline, which got clipped on the right */
 .composer:focus-within, .card-col .composer:focus-within, .stage .composer:focus-within { outline: none; box-shadow: 0 10px 30px var(--shadow), inset 0 0 0 2.5px var(--ink); }
 .chatmode .composer:focus-within { box-shadow: 0 6px 24px rgba(0,0,0,.12), inset 0 0 0 2px var(--ink); }
+
+/* Plan mode on desktop: his line sits in a dock right above the field; long text shrinks and scrolls inside it */
+.plan-dock { position: sticky; bottom: 16px; z-index: 35; display: grid; gap: 14px; }
+.plan-dock .composer-wrap { position: static; bottom: auto; padding: 0; margin: 0; max-width: none; background: none; }
+.dock-bubble { width: auto; }
+.dock-bubble .dialogue { padding: 16px 22px; gap: 8px; border-radius: 22px; }
+.dock-bubble .dialogue::before { top: auto; bottom: -8px; left: 40px; margin-left: 0; box-shadow: 1.5px 1.5px 0 var(--ink); }
+.dock-bubble .say { max-height: 26vh; overflow-y: auto; font-size: 1.0625rem; line-height: 1.45; }
+.dialogue.len-m .say { font-size: 1rem; }
+.dialogue.len-l .say { font-size: .9375rem; line-height: 1.4; }
+.dialogue.len-xl .say { font-size: .875rem; line-height: 1.4; }
+
+/* The header stays above everything that scrolls under it (plan rows and cards are z-index 30) */
+.top { z-index: 36; }
+/* The dock hides what scrolls behind it, including the gap between his line and the field */
+.plan-dock { background: linear-gradient(transparent, var(--bg) 22px); padding: 22px 0 0; margin-top: -22px; }
