@@ -68,7 +68,9 @@ class SportsRefresherTest {
         });
         refresher.refresh();
 
-        assertEquals(List.of("mlb", "--db", "/tmp/x/sports.db"), calls.get(0));
+        // The refresher pins an absolute path; on Windows "/tmp/x" becomes "C:\tmp\x".
+        String expectedDb = java.nio.file.Path.of("/tmp/x/sports.db").toAbsolutePath().normalize().toString();
+        assertEquals(List.of("mlb", "--db", expectedDb), calls.get(0));
         assertEquals(3, calls.size());
         var status = refresher.status();
         assertEquals(false, status.get("running"));
