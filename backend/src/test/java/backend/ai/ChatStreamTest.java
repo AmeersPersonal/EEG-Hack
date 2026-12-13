@@ -21,8 +21,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.Test;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import com.anthropic.models.messages.Message;
 
 import backend.auth.TokenManager;
 import backend.mcp.MCPCommunication;
@@ -47,7 +46,8 @@ class ChatStreamTest {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   Thought text is not passed on; all parts, the finish reason and the signature survive.
+     *   Thinking is not passed on; the text deltas are, and the accumulated Message keeps the
+     *   stop reason, both blocks and the thinking signature.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   The member sees the answer, not the model's notes.
@@ -57,28 +57,24 @@ class ChatStreamTest {
     void streamPassesTextOnAndRebuildsTheReply() throws IOException {
         HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         stub.createContext("/", exchange -> {
-            byte[] body = """
-                    data: {"candidates":[{"content":{"parts":[{"text":"hmm","thought":true},{"text":"Hel"}]}}]}
-
-                    data: {"candidates":[{"content":{"parts":[{"text":"lo","thoughtSignature":"sig"}]},"finishReason":"STOP"}]}
-
-                    """.getBytes(StandardCharsets.UTF_8);
+            byte[] body = ClaudeReplies.sse(true, "Hel", "lo").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
         stub.start();
         try {
-            AiGateway gateway = new AiGateway("test-key", "http://127.0.0.1:" + stub.getAddress().getPort(), "test");
+            AiGateway gateway = gateway(stub, Duration.ofSeconds(10));
             List<String> pieces = new ArrayList<>();
 
-            JsonNode reply = gateway.stream("system", List.of(), List.of(), pieces::add);
+            Message reply = gateway.stream("system", List.of(), List.of(), pieces::add);
 
             assertEquals(List.of("Hel", "lo"), pieces);
-            JsonNode candidate = reply.path("candidates").path(0);
-            assertEquals("STOP", candidate.path("finishReason").asString(""));
-            assertEquals(3, candidate.path("content").path("parts").size());
-            assertEquals("sig", candidate.path("content").path("parts").path(2).path("thoughtSignature").asString(""));
+            assertEquals("end_turn", reply.stopReason().orElseThrow().toString());
+            assertEquals(2, reply.content().size());
+            assertEquals("sig", reply.content().get(0).thinking().orElseThrow().signature());
+            assertEquals("Hello", AiGateway.text(reply));
         } finally {
             stub.stop(0);
         }
@@ -90,7 +86,7 @@ class ChatStreamTest {
      * @module: ai
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
-     *   A stream that stops mid-answer ends at streamLimit, not never.
+     *   A stream that stops mid-answer ends at the request time limit with an error, not never.
      *
      * [CLIENT / PRODUCT SUMMARY]:
      *   A stuck answer does not hang the chat.
@@ -101,9 +97,9 @@ class ChatStreamTest {
         CountDownLatch release = new CountDownLatch(1);
         HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         stub.createContext("/", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
-            exchange.getResponseBody().write("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}]}\n\n"
-                    .getBytes(StandardCharsets.UTF_8));
+            exchange.getResponseBody().write(ClaudeReplies.sse(false, "a").getBytes(StandardCharsets.UTF_8));
             exchange.getResponseBody().flush();
             try {
                 release.await(20, TimeUnit.SECONDS);
@@ -114,17 +110,14 @@ class ChatStreamTest {
         });
         stub.start();
         try {
-            AiGateway gateway = new AiGateway("test-key", "http://127.0.0.1:" + stub.getAddress().getPort(), "test");
-            gateway.streamLimit = Duration.ofMillis(500);
+            AiGateway gateway = gateway(stub, Duration.ofMillis(500));
 
             CompletableFuture<Object> outcome = CompletableFuture.supplyAsync(
                     () -> (Object) gateway.stream("system", List.of(), List.of(), text -> { }))
                     .exceptionally(e -> e);
 
             Object result = outcome.get(8, TimeUnit.SECONDS);
-            // Either an error, or a reply with no finishReason, which ChatManager rejects
-            assertTrue(!(result instanceof JsonNode reply)
-                    || reply.path("candidates").path(0).path("finishReason").isMissingNode());
+            assertTrue(result instanceof Throwable, String.valueOf(result));
         } finally {
             release.countDown();
             stub.stop(0);
@@ -148,8 +141,7 @@ class ChatStreamTest {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AiGateway gateway = mock(AiGateway.class);
-        JsonNode answer = JsonMapper.builder().build().readTree(
-                "{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}");
+        Message answer = ClaudeReplies.answer("ok");
         when(gateway.complete(anyString(), any(), any())).thenAnswer(call -> {
             if (call.getArgument(1).toString().contains("slow")) {
                 entered.countDown();
@@ -166,5 +158,9 @@ class ChatStreamTest {
         assertEquals("ok", CompletableFuture.supplyAsync(() -> chat.chat(null, "quick")).get(5, TimeUnit.SECONDS).reply());
         release.countDown();
         assertEquals("ok", slow.get(5, TimeUnit.SECONDS).reply());
+    }
+
+    private static AiGateway gateway(HttpServer stub, Duration limit) {
+        return new AiGateway("test-key", "http://127.0.0.1:" + stub.getAddress().getPort(), "test", "", 0, limit, false);
     }
 }

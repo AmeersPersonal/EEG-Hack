@@ -53,12 +53,11 @@ class ChatEvictionTest {
      */
     @BeforeEach
     void start() throws IOException {
-        byte[] reply = """
-                {"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Hello."}]}}]}"""
-                .getBytes(StandardCharsets.UTF_8);
+        byte[] reply = ClaudeReplies.json("end_turn", ClaudeReplies.text("Hello.")).getBytes(StandardCharsets.UTF_8);
         stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         stub.createContext("/", exchange -> {
             exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, reply.length);
             exchange.getResponseBody().write(reply);
             exchange.close();
@@ -66,7 +65,8 @@ class ChatEvictionTest {
         stub.start();
         MCPCommunication mcp = mock(MCPCommunication.class);
         when(mcp.tools()).thenReturn(new MCPCommunication.Toolbox(List.of(), false));
-        AiGateway gateway = new AiGateway("test-key", "http://127.0.0.1:" + stub.getAddress().getPort(), "test");
+        AiGateway gateway = new AiGateway("test-key", "http://127.0.0.1:" + stub.getAddress().getPort(), "test", "",
+                0, java.time.Duration.ofSeconds(10), false);
         chat = new ChatManager(gateway, mock(RagManager.class), mock(TokenManager.class), mcp);
     }
 

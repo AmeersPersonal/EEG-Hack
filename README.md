@@ -2,12 +2,12 @@
 
 [Sports data retrieval and game-day API](lava-mock/SPORTS.md) covers the optional schedule, ticket, venue and dining imports.
 
-A Spring Boot backend for a Bilt Neighborhood-style concierge: chat (Google Gemini), Bilt member sign-in, Bilt Checkout (staging), a Bilt/LAVA rewards ledger and product suggestions.
+A Spring Boot backend for a Bilt Neighborhood-style concierge: chat (Claude Haiku 5.5, with Google Gemini as a backup), Bilt member sign-in, Bilt Checkout (staging), a Bilt/LAVA rewards ledger and product suggestions.
 
 ## Requirements
 
 - **JDK 23**, with `JAVA_HOME` pointing to it. Maven does not need to be installed; the project includes a wrapper.
-- A Google Gemini API key for chat.
+- A Claude API key for chat, from [the Claude Console](https://console.anthropic.com). Optional: a Google Gemini key as a backup.
 - Bilt Checkout credentials for payments.
 
 Check your Java setup in PowerShell (`echo $env:JAVA_HOME`) or macOS/Linux (`echo $JAVA_HOME`).
@@ -27,8 +27,12 @@ Copy-Item .env.example .env      # macOS/Linux: cp .env.example .env
 
 | Setting | Needed for | Notes |
 |---|---|---|
-| `GEMINI_API_KEY` | Chat | From [Google AI Studio](https://aistudio.google.com). Turn billing on (see below). |
-| `GEMINI_MODEL` | Optional | Defaults to `gemini-4-hydrogen`. |
+| `ANTHROPIC_API_KEY` | Chat | From [the Claude Console](https://console.anthropic.com). |
+| `ANTHROPIC_MODEL` | Optional | Defaults to `claude-haiku-5-5`. |
+| `ANTHROPIC_EFFORT` | Optional | How hard Claude thinks: `low` (default, fastest), `medium`, `high`, `xhigh`, `max`. |
+| `GEMINI_API_KEY` | Optional backup | Answers when Claude is out of service (usage or rate limit, outage, bad key) and for 2 minutes after. From [Google AI Studio](https://aistudio.google.com). Turn billing on (see below). Blank: no backup. |
+| `GEMINI_MODEL` | Optional | Backup model; defaults to `gemini-4-hydrogen`. |
+| `AI_FALLBACK_COOLDOWN` | Optional | How long Claude is skipped after a failure (ISO-8601, default `PT2M`). |
 | `BILT_CHECKOUT_CLIENT_ID` | Payments | Already filled in. |
 | `BILT_CHECKOUT_CLIENT_SECRET` | Payments | From Bilt. |
 | `BILT_CHECKOUT_CUSTOMER_ID` | Optional | Customer id Bilt knows for this integration (default `eeg-hack-guest`). |
@@ -157,7 +161,7 @@ This works only from your computer and turns off once a key is set. Bilt has not
 - **LAVA events, products and "similar shoppers" are sample data.**
 - **Rewards move no money.** Bilt Checkout is sent the items at full price; the Bilt/LAVA split and points exist only in this app.
 - **Nothing is saved.** Sign-in, chats, payments and points are lost on restart.
-- **Not yet tried against the real services:** Bilt sign-in and Gemini. In Bilt Checkout, creating and reading a session work in staging; a card payment and webhooks are untested. Tests use local stand-ins.
+- **Not yet tried against the real services:** Bilt sign-in and Claude. In Bilt Checkout, creating and reading a session work in staging; a card payment and webhooks are untested. Tests use local stand-ins.
 - **Privacy:** chat sends your messages and Bilt account data to Google. On Google's unpaid tier that data can be used for training and read by human reviewers.
 
 ## More detail

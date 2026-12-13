@@ -19,7 +19,7 @@ import backend.gaps.GapLog;
  * ============================================================================
  */
 class TurnManagerTest {
-    private final TurnManager manager = new TurnManager(null, null, null, new GapLog(), "demo");
+    private final TurnManager manager = new TurnManager(null, null, null, new GapLog(), null, "demo");
 
     /**
      * ============================================================================
