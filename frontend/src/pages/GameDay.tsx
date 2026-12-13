@@ -188,10 +188,9 @@ export default function GameDay() {
                     <span className="price">{dollars(game.ticketPrice.price_cents)}</span>
                     <div className="grow" />
                     {ticketInCart ? <Link className="button" to="/cart">In cart: view</Link>
-                      : <button type="button" onClick={addTicket}>Add ticket</button>}
+                      : <button type="button" onClick={addTicket}>Buy with Bilt</button>}
                   </div>
                 )}
-                {game.teamTicketUrl && <p className="small"><a href={game.teamTicketUrl} target="_blank" rel="noreferrer">View team tickets</a></p>}
               </div>
             )}
             <p className="muted small">Dinner window: {when(plan.dinner_window.start, plan.dinner_window.zone)} to {when(plan.dinner_window.end, plan.dinner_window.zone)}</p>

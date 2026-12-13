@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { Link } from '../router'
-import { useStore } from '../store'
+import { dollars, useStore } from '../store'
 import type { LavaEvent, Suggestion } from '../types'
 
 // Everything the concierge can look up without a question: public game schedules, LAVA events with
@@ -42,8 +42,11 @@ function label(g: api.Game): string {
   return home && away ? `${away} at ${home}` : s('name') ?? s('title') ?? s('id') ?? 'Game'
 }
 function startOf(g: api.Game): string {
-  const v = (g.startTime ?? g.start ?? g.start_time ?? g.date ?? g.startsAt) as string | undefined
+  const v = (g.startUtc ?? g.startTime ?? g.start ?? g.start_time ?? g.startsAt ?? g.date) as string | undefined
   if (!v) return 'TBD'
+  // A bare YYYY-MM-DD has no time: show the calendar date as is (new Date() would read it as UTC midnight).
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v)
+  if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
   const d = new Date(v)
   return isNaN(d.getTime()) ? v : d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
@@ -82,7 +85,7 @@ function Games() {
         </div>}
         {!mine && <>
           <label className="field"><span className="label">League</span>
-            <select value={league} onChange={(e) => setLeague(e.target.value)}><option>NBA</option><option>MLB</option><option>NFL</option><option>NHL</option><option>MLS</option></select></label>
+            <select value={league} onChange={(e) => setLeague(e.target.value)}><option value="">All leagues</option><option>NBA</option><option>MLB</option><option>NFL</option><option>NHL</option><option>MLS</option></select></label>
           <label className="field grow"><span className="label">Team</span>
             <input value={team} onChange={(e) => setTeam(e.target.value)} placeholder="Miami Heat" /></label>
         </>}
@@ -97,16 +100,30 @@ function Games() {
       {games && games.length === 0 && <p className="muted">No games in the next few weeks. The schedule cache may be empty or switched off.</p>}
       {games && games.length > 0 && (
         <ul className="list">
-          {games.slice(0, 30).map((g, i) => (
+          {games.slice(0, 60).map((g, i) => (
             <li key={String(g.id ?? i)}>
-              <div className="grow"><strong>{label(g)}</strong><span className="muted">{startOf(g)}{g.venueName ? ` · ${String(g.venueName)}` : g.venue && typeof g.venue === 'string' ? ` · ${g.venue}` : ''}</span></div>
-              {typeof g.teamTicketUrl === 'string' && <a className="button ghost" href={g.teamTicketUrl} target="_blank" rel="noopener noreferrer">Tickets ↗</a>}
+              <div className="grow"><strong>{label(g)}</strong><span className="muted">{typeof g.league === 'string' ? `${g.league} · ` : ''}{startOf(g)}{g.venueName ? ` · ${String(g.venueName)}` : g.venue && typeof g.venue === 'string' ? ` · ${g.venue}` : ''}</span></div>
+              <BuyTicket game={g} />
             </li>
           ))}
         </ul>
       )}
       <p className="muted small">Public schedules. A listing does not mean you are attending.</p>
     </section>
+  )
+}
+
+/** A game's ticket, bought through Bilt checkout (cart); same cart id as Game Day, so it is never added twice. */
+function BuyTicket({ game }: { game: api.Game }) {
+  const { addItem, cart } = useStore()
+  const price = (game.ticketPrice as { price_cents?: number } | undefined)?.price_cents
+  if (typeof price !== 'number' || game.id == null || (game.status != null && game.status !== 'scheduled')) return null
+  const id = `ticket-${String(game.id)}`
+  if (cart.some((c) => c.id === id)) return <Link className="button small-btn" to="/cart">In cart</Link>
+  return (
+    <button type="button" className="small-btn" onClick={() => addItem({ id, name: `${label(game)} ticket`, partner: 'LAVA', priceCents: price })}>
+      Buy with Bilt · {dollars(price)}
+    </button>
   )
 }
 

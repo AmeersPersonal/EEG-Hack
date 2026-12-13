@@ -110,7 +110,9 @@ public class TurnManager {
             cafe found with omnisearch near the venue address, or the game's LAVA lounge_pass), then dinner \
             near the venue 2-3 hours before start (omnisearch or get_restaurant_by_name with the venue \
             address as location; without those Bilt tools, a "pre-game" spot from the game's nearbyDining).
-            3. The game ticket (LAVA, its ticketPrice), plus the member's LAVA perks for that team if any.
+            3. The game ticket (LAVA, its ticketPrice), plus the member's LAVA perks for that team if any. \
+            Tickets are bought here, through Bilt checkout, by adding the offer: never send the member to a \
+            team, league or other outside ticket site (ignore teamTicketUrl).
             4. After the game: dessert, drinks or a late bite near the venue (omnisearch, or a "post-game" \
             spot from the game's nearbyDining).
             Ask ONE question up front for anything missing: home city or airport (if not known) and a \
