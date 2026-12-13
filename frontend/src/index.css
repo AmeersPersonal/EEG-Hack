@@ -716,3 +716,13 @@ main:focus, main:focus-visible, [tabindex='-1']:focus, [tabindex='-1']:focus-vis
 .top { z-index: 36; }
 /* The dock hides what scrolls behind it, including the gap between his line and the field */
 .plan-dock { background: linear-gradient(transparent, var(--bg) 22px); padding: 22px 0 0; margin-top: -22px; }
+
+/* Game day venue picker: the member's own venue first; season tickets stand out (inverted card). */
+.venue-pick { display: grid; gap: 10px; margin-top: 12px; }
+.venue-card { display: grid; gap: 2px; text-align: left; background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+.venue-card:hover:not(:disabled) { border-color: var(--ink); }
+.venue-card.season { background: var(--ink); color: var(--on-ink); border-color: var(--ink); box-shadow: 0 6px 18px var(--shadow); }
+.venue-card .badge { font-size: 0.6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.venue-card.season .badge::before { content: '★ '; }
+.venue-card.on { outline: 3px solid var(--ink); outline-offset: 2px; }
+.game-here { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }

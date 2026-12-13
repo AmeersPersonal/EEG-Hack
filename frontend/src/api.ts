@@ -274,7 +274,7 @@ export async function linkedFan(memberId: string): Promise<string | null> {
 }
 
 /** GET /demo/fans/{id} -> the fan document (team, upcoming games, offers ...) */
-export const fanProfile = (fanId: string) => request<Envelope & { team?: string; document?: { upcoming_games?: import('./types').UpcomingGame[] } }>(`/demo/fans/${encodeURIComponent(fanId)}`)
+export const fanProfile = (fanId: string) => request<Envelope & { team?: string; document?: { upcoming_games?: import('./types').UpcomingGame[]; fan_profile?: { tier?: string; seat_section?: string; last_seat?: string } } }>(`/demo/fans/${encodeURIComponent(fanId)}`)
 
 /** GET /demo/fans/{id}/points -> team points balance and tier (SIMULATED) */
 export const teamPoints = (fanId: string) => request<TeamPoints>(`/demo/fans/${encodeURIComponent(fanId)}/points`)

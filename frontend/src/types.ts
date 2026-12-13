@@ -64,6 +64,26 @@ export type EarnOption = { program: Partner; currency: string; points_per_dollar
 
 export type UpcomingGame = { game_id: string; date: string; venue: string; opponent: string; home: boolean }
 
+/** A game from GET /sports/games: imported public schedule, or a SIMULATED demo game (sample/simulated true). */
+export type CatalogGame = {
+  id: string
+  league: string
+  date: string
+  startUtc?: string | null
+  startLocal?: string | null
+  home: string
+  away: string
+  venueName?: string
+  venueAddress?: string
+  city?: string
+  state?: string
+  status?: string
+  teamTicketUrl?: string
+  ticketPrice?: { price_cents: number; price_source: string; simulated: boolean }
+  sample?: boolean
+  simulated?: boolean
+}
+
 /** POST /gameday/{fanId}/plan (backend/gameday). Bilt trouble shows up in restaurants.status, never as an HTTP error. */
 export type GameDayPlan = {
   lava: {
@@ -78,6 +98,8 @@ export type GameDayPlan = {
     earn_options?: EarnOption[]
     data_notice?: string
   }
+  /** Next catalog game at the chosen venue (SIMULATED when sample/simulated), when the fan's own schedule has none there. */
+  game?: CatalogGame
   dinner_window: { start: string; end: string; zone: string; based_on: string }
   restaurants: { source: string; simulated: boolean; status: string; needs?: unknown; error?: string; [key: string]: unknown }
   booking: { performed: boolean; note: string }
