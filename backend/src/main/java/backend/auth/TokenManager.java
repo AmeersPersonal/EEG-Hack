@@ -29,7 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
  * ----------------------------------------------------------------------------
  * [DEV SUMMARY]:
  *   Holds one signed-in member's OIDC tokens in memory only. Refreshes lazily once the access
- *   token is within 2 minutes of expiry (T+13m for 15m tokens). Never logs tokens.
+ *   token is within 2 minutes of expiry (T+13m for 15m tokens). A 5xx or unreachable token
+ *   endpoint is tolerated until the token expires. Never logs tokens.
  *
  * [CLIENT / PRODUCT SUMMARY]:
  *   Keeps a member signed in safely without ever writing their credentials to disk.
@@ -40,6 +41,7 @@ public class TokenManager {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration REFRESH_MARGIN = Duration.ofMinutes(2);
+    private static final Duration RETRY_PAUSE = Duration.ofSeconds(30);
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final URI tokenEndpoint;
@@ -49,6 +51,7 @@ public class TokenManager {
     private String accessToken;
     private String refreshToken;
     private Instant expiresAt;
+    private Instant retryRefreshAt = Instant.MIN;
     private long generation;
 
     /**
@@ -112,22 +115,38 @@ public class TokenManager {
      * ----------------------------------------------------------------------------
      * [DEV SUMMARY]:
      *   Returns a valid token, refreshing if near expiry. 401 if not signed in or refresh is rejected.
+     *   If the refresh fails with 502 (5xx, network error, timeout) and the token has not expired,
+     *   returns it and sends no new refresh for 30s, so callers do not queue on a slow endpoint.
+     *   Once expired, every call tries to refresh and the error propagates.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   The member is not asked to sign in again every 15 minutes.
+     *   The member is not asked to sign in again every 15 minutes, and a brief Bilt sign-in outage
+     *   does not interrupt them while their current session is still good.
      * ============================================================================
      */
     public synchronized String accessToken() {
         if (accessToken == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Not signed in to Bilt. Open /auth/login.");
         }
-        if (!clock.instant().isBefore(expiresAt.minus(REFRESH_MARGIN))) {
+        Instant now = clock.instant();
+        boolean refreshDue = !now.isBefore(expiresAt.minus(REFRESH_MARGIN));
+        boolean pausedAfterFailure = now.isBefore(retryRefreshAt) && now.isBefore(expiresAt);
+        if (refreshDue && !pausedAfterFailure) {
             if (refreshToken == null) {
                 signOut();
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Bilt session expired. Sign in again.");
             }
-            requestTokens(Map.of("grant_type", "refresh_token", "client_id", clientId,
-                    "refresh_token", refreshToken));
+            try {
+                requestTokens(Map.of("grant_type", "refresh_token", "client_id", clientId,
+                        "refresh_token", refreshToken));
+            } catch (ResponseStatusException e) {
+                // Read the clock again: a slow failure can outlast the token. A 401 has already cleared expiresAt.
+                Instant failedAt = clock.instant();
+                if (e.getStatusCode() != HttpStatus.BAD_GATEWAY || !failedAt.isBefore(expiresAt)) {
+                    throw e;
+                }
+                retryRefreshAt = failedAt.plus(RETRY_PAUSE);
+            }
         }
         return accessToken;
     }

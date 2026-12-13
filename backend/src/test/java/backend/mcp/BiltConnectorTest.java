@@ -1,7 +1,10 @@
 package backend.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -97,6 +100,15 @@ class BiltConnectorTest {
             assertEquals("1200 points", bilt.callTool("get_points", Map.of(), turnCache));
             assertEquals(1, calls.get());
             assertThrows(ResponseStatusException.class, () -> bilt.callTool("redeem", Map.of(), turnCache));
+
+            // The debug catalog shows both tools: the write tool is withheld with a reason.
+            List<BiltConnector.CatalogEntry> catalog = bilt.catalog();
+            assertEquals(List.of("get_points", "redeem"), catalog.stream().map(BiltConnector.CatalogEntry::name).toList());
+            assertTrue(catalog.get(0).permitted());
+            assertEquals(Map.of("readOnlyHint", true), catalog.get(0).annotations());
+            assertFalse(catalog.get(1).permitted());
+            assertNotNull(catalog.get(1).withheldReason());
+            assertEquals(1, calls.get());
         } finally {
             server.stop(0);
         }

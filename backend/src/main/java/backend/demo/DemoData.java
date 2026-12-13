@@ -86,9 +86,37 @@ public class DemoData {
                 List.of("lava_fan_id"), a -> s -> s.teamPoints().getTeamPoints(text(a, "lava_fan_id")));
         add("get_rewards_catalog", "Which team rewards a demo fan can afford.",
                 List.of("lava_fan_id"), a -> s -> s.teamPoints().getRewardsCatalog(text(a, "lava_fan_id")));
-        add("preview_exchange", "Bilt Points a demo fan would get for team_points. Changes nothing.",
-                List.of("lava_fan_id", "team_points"),
-                a -> s -> s.teamPoints().previewExchange(text(a, "lava_fan_id"), whole(a, "team_points")));
+        add("get_partner_earnings", "Points a demo fan earned by paying at dining partners, each in the one "
+                        + "program they picked (Bilt Points or team points). Programs are never converted.",
+                List.of("lava_fan_id"), a -> s -> s.partnerEarnings().list(text(a, "lava_fan_id")));
+    }
+
+    /**
+     * ============================================================================
+     * @function: httpStatus
+     * @module: demo
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   Maps a lava-mock result envelope to an HTTP status: 200 unless status is "error"; then 404
+     *   for unknown member, fan, partner or earning, 400 for bad input, 409 otherwise (consent,
+     *   links, limits).
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Turns a demo answer into a clear success or error.
+     * ============================================================================
+     */
+    public static HttpStatus httpStatus(Map<String, Object> result) {
+        if (!"error".equals(result.get("status"))) {
+            return HttpStatus.OK;
+        }
+        return switch (String.valueOf(result.get("reason"))) {
+            case "member_not_found", "fan_not_found", "partner_not_found", "earning_not_found" ->
+                    HttpStatus.NOT_FOUND;
+            case "invalid_scope", "invalid_venue", "missing_argument", "invalid_program", "invalid_amount",
+                    "invalid_reference" -> HttpStatus.BAD_REQUEST;
+            case "earn_failed", "reverse_failed" -> HttpStatus.INTERNAL_SERVER_ERROR;
+            default -> HttpStatus.CONFLICT;
+        };
     }
 
     /**
@@ -186,7 +214,7 @@ public class DemoData {
     private void add(String name, String description, List<String> arguments,
                      Function<Map<String, Object>, Function<LavaService, Map<String, Object>>> call) {
         Map<String, Object> properties = new LinkedHashMap<>();
-        arguments.forEach(a -> properties.put(a, Map.of("type", a.equals("team_points") ? "integer" : "string")));
+        arguments.forEach(a -> properties.put(a, Map.of("type", "string")));
         tools.put(PREFIX + name, new ReadTool(new BiltConnector.McpTool(PREFIX + name,
                 "SIMULATED demo data. " + description,
                 Map.of("type", "object", "properties", properties, "required", arguments)), call));
@@ -210,25 +238,5 @@ public class DemoData {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " is required");
         }
         return value.toString().trim();
-    }
-
-    /**
-     * ============================================================================
-     * @function: whole
-     * @module: demo
-     * ----------------------------------------------------------------------------
-     * [DEV SUMMARY]:
-     *   Required whole-number argument; 400 otherwise.
-     *
-     * [CLIENT / PRODUCT SUMMARY]:
-     *   Points are whole numbers.
-     * ============================================================================
-     */
-    private static long whole(Map<String, Object> arguments, String key) {
-        try {
-            return new java.math.BigDecimal(text(arguments, key)).longValueExact();
-        } catch (NumberFormatException | ArithmeticException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " must be a whole number");
-        }
     }
 }

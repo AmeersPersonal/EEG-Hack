@@ -57,7 +57,10 @@ class AllUsersToolRunTest {
         Files.copy(repoData.resolve(DataPaths.SQL_FILE), tmp.resolve(DataPaths.SQL_FILE));
         Files.copy(repoData.resolve(DataPaths.JSON_FILE), tmp.resolve(DataPaths.JSON_FILE));
 
-        service = LavaService.open(DataPaths.inDirectory(tmp), jackson);
+        var paths = DataPaths.inDirectory(tmp);
+        service = new LavaService(new IdentityStore(paths.database(),paths.sqlScript()),
+                new FanDocumentStore(paths.fanDocuments(),paths.fanSeed(),jackson), jackson,
+                new com.example.lavamock.sports.SportsCatalog(tmp.resolve("sports.db")));
         tools = new LinkedHashMap<>();
         for (SyncToolSpecification spec : LavaMockServer.toolSpecs(service, new JacksonMcpJsonMapper(jackson), jackson)) {
             tools.put(spec.tool().name(), spec);
@@ -65,9 +68,31 @@ class AllUsersToolRunTest {
     }
 
     @Test
+    void importedGamesAreSeparateFromFictionalPasses() throws Exception {
+        Map<String,Object> args = Map.of("lava_fan_id", "LVA-2003");
+        var before = call("get_fan_profile", args);
+        assertFalse(before.containsKey("public_schedule"));
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + tmp.resolve("sports.db"));
+             var stmt = db.createStatement()) {
+            stmt.execute("CREATE TABLE games(id,league,day,venue_id,body,observed)");
+            stmt.execute("CREATE TABLE venues(id,body)");
+            stmt.execute("CREATE TABLE tickets(game_id,body,observed)");
+            stmt.execute("""
+                    INSERT INTO games VALUES ('nba-17','NBA',date('now'),null,
+                    '{"id":"nba-17","home":"New York Knicks","away":"Miami Heat","status":"scheduled"}',unixepoch())
+                    """);
+        }
+        var after = call("get_fan_profile", args);
+        assertEquals(before.get("document"),after.get("document"));
+        assertEquals(1, ((List<?>)after.get("public_schedule")).size());
+        var other = call("get_fan_profile", Map.of("lava_fan_id","LVA-2002"));
+        assertEquals(List.of(),other.get("public_schedule"));
+    }
+
+    @Test
     void runsEveryToolForAllFourUsers() {
         assertEquals(List.of("get_fan_profile", "get_team_offers", "get_linked_fan", "link_accounts", "record_checkin",
-                "get_team_points", "get_rewards_catalog", "preview_exchange", "exchange_team_points"),
+                "get_team_points", "get_rewards_catalog", "get_partner_earnings", "get_game_day_context"),
                 List.copyOf(tools.keySet()));
         tools.values().forEach(t -> assertTrue(t.tool().description().startsWith("SIMULATED"), t.tool().name()));
 
@@ -114,11 +139,13 @@ class AllUsersToolRunTest {
         Map<?, ?> dal = (Map<?, ?>) call("record_checkin",
                 Map.of("lava_fan_id", "LVA-2002", "venue", "American Airlines Center")).get("bilt_rewards");
         assertEquals(true, dal.get("eligible"));
+        assertEquals(List.of("BILT", "LAVA"), pointsOptions("LVA-2002", "American Airlines Center"));
 
         // LA before linking: not eligible.
         Map<?, ?> laBefore = (Map<?, ?>) call("record_checkin",
                 Map.of("lava_fan_id", "LVA-2004", "venue", "Crypto.com Arena")).get("bilt_rewards");
         assertEquals("not_linked", laBefore.get("reason"));
+        assertEquals(List.of("LAVA"), pointsOptions("LVA-2004", "Crypto.com Arena"));
 
         // LA links with profile_only: still not eligible for check-in based rewards.
         call("link_accounts", Map.of("bilt_member_id", "BLT-1004", "lava_fan_id", "LVA-2004",
@@ -206,6 +233,11 @@ class AllUsersToolRunTest {
         System.out.println("\n>>> " + tool + " " + args + (Boolean.TRUE.equals(result.isError()) ? "  [isError]" : ""));
         System.out.println(text);
         return (Map<String, Object>) result.structuredContent();
+    }
+
+    private Object pointsOptions(String fan, String venue) {
+        Map<?, ?> checkin = call("record_checkin", Map.of("lava_fan_id", fan, "venue", venue));
+        return ((Map<?, ?>) checkin.get("points_choice")).get("options");
     }
 
     private int qualifyingCount(String fan, String venue) {

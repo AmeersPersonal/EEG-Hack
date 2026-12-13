@@ -46,8 +46,7 @@ public final class LoyaltyDocs {
             @JsonProperty("best_home_games") Integer bestHomeGames) {}
 
     /**
-     * One {@code ledger} entry. {@code amount} is signed: earn &gt; 0, redeem and exchange &lt; 0.
-     * {@code exchangeId}, {@code biltPointsReceived} and {@code biltMemberId} appear only on exchanges.
+     * One {@code ledger} entry. {@code amount} is signed: earn &gt; 0, redeem &lt; 0.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -55,14 +54,10 @@ public final class LoyaltyDocs {
             @JsonProperty("date") String date,
             @JsonProperty("type") String type,
             @JsonProperty("amount") Long amount,
-            @JsonProperty("reason") String reason,
-            @JsonProperty("exchange_id") Long exchangeId,
-            @JsonProperty("bilt_points_received") Long biltPointsReceived,
-            @JsonProperty("bilt_member_id") String biltMemberId) {
+            @JsonProperty("reason") String reason) {
 
         public static final String EARN = "earn";
         public static final String REDEEM = "redeem";
-        public static final String EXCHANGE = "exchange";
     }
 
     /** One {@code rewards_catalog} item, priced in the team's currency. */

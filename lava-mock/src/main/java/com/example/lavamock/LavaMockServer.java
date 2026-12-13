@@ -7,7 +7,7 @@ package com.example.lavamock;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -35,6 +35,10 @@ public final class LavaMockServer {
     private LavaMockServer() {}
 
     public static void main(String[] args) throws InterruptedException {
+        if (args.length > 0 && args[0].equals("collect")) {
+            System.exit(com.example.lavamock.sports.importer.SportsImport.run(java.util.Arrays.copyOfRange(args, 1, args.length)));
+            return;
+        }
         JsonMapper jackson = JsonMapper.builder().build();
         McpJsonMapper mcpMapper = new JacksonMcpJsonMapper(jackson);
 
@@ -65,8 +69,8 @@ public final class LavaMockServer {
         McpSyncServer server = McpServer.sync(new StdioServerTransportProvider(mcpMapper, in, System.out))
                 .serverInfo("lava-mock", "0.1.0-SIMULATED")
                 .instructions("SIMULATED LAVA fan-loyalty server for a Bilt x LAVA hackathon prototype. "
-                        + "All people, IDs, offers and partners are fictional mock data. Team point currencies "
-                        + "and exchange rates into Bilt Points are made up.")
+                        + "Fan records are fictional. public_schedule is sourced from public sports feeds. Team point currencies "
+                        + "are made up. Team points and Bilt Points are separate programs and are never converted.")
                 .jsonMapper(mcpMapper)
                 .capabilities(ServerCapabilities.builder().tools(true).build())
                 .tools(toolSpecs(service, mcpMapper, jackson))
@@ -80,12 +84,16 @@ public final class LavaMockServer {
         System.exit(0);
     }
 
-    /** The nine tools (five core + four team points). Package-visible so tests can call the real handlers. */
+    /**
+     * The nine tools (five core + two team points + partner earnings history + game-day context). Earning itself is not a
+     * tool: only a completed payment in the backend may credit points. Package-visible so tests can call
+     * the real handlers.
+     */
     static List<SyncToolSpecification> toolSpecs(LavaService service, McpJsonMapper mcpMapper, JsonMapper jackson) {
         return List.of(
                 tool(mcpMapper, jackson, "get_fan_profile",
                         "SIMULATED: Get a mock LAVA fan's profile document (tier, seat, concessions, "
-                                + "notification prefs, check-ins, upcoming games, offers) plus team/league/pass_id.",
+                                + "notification prefs, check-ins, example games, offers) plus team/league/pass_id and optional public_schedule from imported games.",
                         schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2001")),
                         a -> service.getFanProfile(a.get("lava_fan_id"))),
                 tool(mcpMapper, jackson, "get_team_offers",
@@ -114,7 +122,8 @@ public final class LavaMockServer {
                 tool(mcpMapper, jackson, "record_checkin",
                         "SIMULATED: Record a mock game-day check-in for a LAVA fan at a venue. Appends to the "
                                 + "fan's JSON document and returns the offers their tier qualifies for, the nearby "
-                                + "Bilt dining partner (from SQL), and whether Bilt rewards apply given consent.",
+                                + "Bilt dining partner (from SQL), whether Bilt rewards apply given consent, and "
+                                + "points_choice: which program's points the fan may pick there. Ask the fan.",
                         """
                         {"type":"object","properties":{
                           "lava_fan_id":{"type":"string","description":"LAVA fan ID, e.g. LVA-2001"},
@@ -126,7 +135,7 @@ public final class LavaMockServer {
                         "SIMULATED: Read-only. Get a mock LAVA fan's team points in their team's own MADE-UP "
                                 + "currency (HeatPoints, MavsPoints, KnicksPoints, LakersPoints): balance, lifetime "
                                 + "earned, team tier and next tier, the team's earn rules, and the most recent ledger "
-                                + "entries (earn / redeem / exchange), newest first.",
+                                + "entries (earn / redeem), newest first.",
                         schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2001")),
                         a -> service.teamPoints().getTeamPoints(a.get("lava_fan_id"))),
                 tool(mcpMapper, jackson, "get_rewards_catalog",
@@ -135,36 +144,21 @@ public final class LavaMockServer {
                                 + "closest reward they can't afford yet.",
                         schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2001")),
                         a -> service.teamPoints().getRewardsCatalog(a.get("lava_fan_id"))),
-                tool(mcpMapper, jackson, "preview_exchange",
-                        "SIMULATED: Read-only, changes nothing. Show how many Bilt Points a fan would get for "
-                                + "team_points at the team's MADE-UP exchange rate today, including the rent-day "
-                                + "bonus if today (UTC) is the 1st of the month. Also lists blockers (not_linked, "
-                                + "consent scope, minimum, daily cap, balance) so you can tell the fan before they "
-                                + "try. Points are whole numbers; leftovers that don't make a full Bilt Point are "
-                                + "not used.",
-                        """
-                        {"type":"object","properties":{
-                          "lava_fan_id":{"type":"string","description":"LAVA fan ID, e.g. LVA-2001"},
-                          "team_points":{"type":"integer","minimum":1,"description":"Team points to convert, e.g. 2000"}},
-                         "required":["lava_fan_id","team_points"],
-                         "additionalProperties":false}""",
-                        a -> service.teamPoints().previewExchange(a.get("lava_fan_id"), a.getWholeNumber("team_points"))),
-                tool(mcpMapper, jackson, "exchange_team_points",
-                        "SIMULATED: WRITE. Convert a fan's team points into Bilt Points at the team's MADE-UP "
-                                + "rate. Requires the Bilt member to be linked to this LAVA fan with consent_scope "
-                                + "full (covers offers and checkout). Checks the minimum, the daily cap and the "
-                                + "balance, then deducts team points (JSON ledger) and records the exchange and "
-                                + "credits Bilt Points (SQL), all or nothing. Call preview_exchange first and confirm "
-                                + "with the member.",
-                        """
-                        {"type":"object","properties":{
-                          "bilt_member_id":{"type":"string","description":"Bilt member ID, e.g. BLT-1001"},
-                          "lava_fan_id":{"type":"string","description":"LAVA fan ID, e.g. LVA-2001"},
-                          "team_points":{"type":"integer","minimum":1,"description":"Team points to convert, e.g. 2000"}},
-                         "required":["bilt_member_id","lava_fan_id","team_points"],
-                         "additionalProperties":false}""",
-                        a -> service.teamPoints().exchangeTeamPoints(a.get("bilt_member_id"), a.get("lava_fan_id"),
-                                a.getWholeNumber("team_points"))));
+                tool(mcpMapper, jackson, "get_partner_earnings",
+                        "SIMULATED: Read-only. List the points a mock LAVA fan earned by paying at dining "
+                                + "partners, newest first. Each purchase earned in ONE program (BILT or LAVA team "
+                                + "points) at a MADE-UP rate times the partner's multiplier. Points are never "
+                                + "converted between programs.",
+                        schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2003")),
+                        a -> service.partnerEarnings().list(a.get("lava_fan_id"))),
+                tool(mcpMapper, jackson, "get_game_day_context",
+                        "SIMULATED: Read-only, records nothing. What a check-in at this venue would show: tier, "
+                                + "qualifying offers, the nearby mock dining partner, Bilt consent, points_choice, "
+                                + "earn_options (MADE-UP rate per program, with an earn tag for checkout) and the "
+                                + "fan's next home game there.",
+                        schema(Map.of("lava_fan_id", "LAVA fan ID, e.g. LVA-2003",
+                                "venue", "Venue name, e.g. Madison Square Garden")),
+                        a -> service.gameDayContext(a.get("lava_fan_id"), a.get("venue"), Instant.now())));
     }
 
     private static SyncToolSpecification tool(McpJsonMapper mcpMapper, JsonMapper jackson, String name,
@@ -185,8 +179,6 @@ public final class LavaMockServer {
             return body.apply(new Args(request.arguments()));
         } catch (MissingArgument e) {
             return LavaService.error("missing_argument", e.getMessage());
-        } catch (InvalidAmount e) {
-            return LavaService.error("invalid_amount", e.getMessage());
         } catch (RuntimeException e) {
             return LavaService.error("internal_error", e.getClass().getSimpleName() + ": " + e.getMessage());
         }
@@ -226,26 +218,10 @@ public final class LavaMockServer {
             }
             return value.toString().trim();
         }
-
-        /** A required whole number (e.g. 2000 or "2000"). Fractions and non-numbers are rejected. */
-        long getWholeNumber(String key) {
-            String text = get(key);
-            try {
-                return new BigDecimal(text).longValueExact();
-            } catch (NumberFormatException | ArithmeticException e) {
-                throw new InvalidAmount(key + " must be a whole number, got " + text);
-            }
-        }
     }
 
     static final class MissingArgument extends RuntimeException {
         MissingArgument(String message) {
-            super(message);
-        }
-    }
-
-    static final class InvalidAmount extends RuntimeException {
-        InvalidAmount(String message) {
             super(message);
         }
     }
