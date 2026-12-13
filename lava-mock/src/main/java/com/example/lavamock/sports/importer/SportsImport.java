@@ -13,6 +13,36 @@ import tools.jackson.core.type.TypeReference;
 public final class SportsImport {
     static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /**
+     * How String Fetch was used by the last import run in this JVM: "not run", "direct (--direct)",
+     * "keyed", "keyless", or one of those followed by ", fell back to direct (keyless quota)".
+     * Never contains a key.
+     */
+    public static volatile String lastStringMode = "not run";
+
+    /** The String mode the environment or lava-mock/.env selects: "keyed" or "keyless". No key is returned. */
+    public static String configuredStringMode() {
+        return key(loadEnv(), "STRING_API_KEY").isBlank() ? "keyless" : "keyed";
+    }
+
+    /** Whether BALLDONTLIE_API_KEY is set (NBA schedules). The key itself is never returned. */
+    public static boolean nbaKeyConfigured() {
+        return !key(loadEnv(), "BALLDONTLIE_API_KEY").isBlank();
+    }
+
+    private static Properties loadEnv() {
+        var props = new Properties();
+        try {
+            var env = SportsPaths.module().resolve(".env");
+            if (Files.exists(env)) {
+                try (var reader = Files.newBufferedReader(env)) { props.load(reader); }
+            }
+        } catch (Exception unreadable) {
+            // Environment variables still apply.
+        }
+        return props;
+    }
+
     public static int run(String[] args) {
         try {
             LocalDate today = LocalDate.now(ZoneOffset.UTC);
@@ -37,11 +67,7 @@ public final class SportsImport {
             if (tasks.isEmpty() || !VenuePages.DIRECTORIES.containsKey(league)
                     || end.isBefore(start) || end.isAfter(start.plusDays(60))
                     || db.getFileName().toString().equals("bilt_identity.db")) throw new IllegalArgumentException();
-            var props = new Properties();
-            var env = SportsPaths.module().resolve(".env");
-            if (Files.exists(env)) {
-                try (var reader = Files.newBufferedReader(env)) { props.load(reader); }
-            }
+            var props = loadEnv();
             List<JsonNode> arenas;
             try (var stream = SportsImport.class.getResourceAsStream("/venues.json")) {
                 arenas = JSON.readValue(stream, new TypeReference<>() {});
@@ -56,7 +82,12 @@ public final class SportsImport {
                 } else jobs.add(task);
             }
             int exit = 0;
-            var http = new SportsHttp(key(props,"STRING_API_KEY"), direct);
+            String stringKey = key(props,"STRING_API_KEY");
+            var http = new SportsHttp(stringKey, direct);
+            lastStringMode = direct ? "direct (--direct)" : stringKey.isBlank() ? "keyless" : "keyed";
+            System.err.println("String Fetch mode: " + lastStringMode);
+            String lastSchedule = jobs.stream().filter(j -> j.equals("nba") || j.equals("mlb"))
+                    .reduce((a, b) -> b).orElse(null);
             try (var writer = new SportsWriter(db, arenas)) {
                 for (String job : jobs) {
                     long now = Instant.now().getEpochSecond();
@@ -64,8 +95,11 @@ public final class SportsImport {
                         int count = switch (job) {
                             case "nba" -> writer.games(Schedules.nba(http,start,end,key(props,"BALLDONTLIE_API_KEY"),arenas),now);
                             case "mlb" -> writer.games(Schedules.mlb(http,start,end),now);
-                            case "tickets" -> writer.tickets(league,start,end,
-                                    VenuePages.directory(league,http.page(VenuePages.DIRECTORIES.get(league))),now);
+                            case "tickets" -> {
+                                String html = http.page(VenuePages.DIRECTORIES.get(league));
+                                yield writer.tickets(league,start,end,VenuePages.directory(league,html),
+                                        VenuePages.fromPrices(league,html),now);
+                            }
                             default -> {
                                 String id = job.substring(job.indexOf(':')+1);
                                 if (job.startsWith("food:")) {
@@ -90,8 +124,21 @@ public final class SportsImport {
                         System.err.println(job+" failed ("+e.getClass().getSimpleName()+")");
                         exit = 1;
                     }
+                    if (job.equals(lastSchedule)) {
+                        // No real games in range (off-season, no key): seed labeled SIMULATED demo games.
+                        try {
+                            int demo = writer.demoGames(arenas, today, end, now);
+                            writer.finish("demo-games", demo, now);
+                            if (demo > 0) System.err.println("No scheduled games in range; seeded " + demo
+                                    + " SIMULATED demo games");
+                        } catch (Exception e) {
+                            writer.finish("demo-games", -1, now);
+                            System.err.println("demo-games failed ("+e.getClass().getSimpleName()+")");
+                        }
+                    }
                 }
             }
+            if (http.fellBack()) lastStringMode += ", fell back to direct (keyless quota)";
             return exit;
         } catch (Exception e) {
             System.err.println("Import setup failed ("+e.getClass().getSimpleName()+"). "

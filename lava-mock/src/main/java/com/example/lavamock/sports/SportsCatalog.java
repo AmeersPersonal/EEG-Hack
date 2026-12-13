@@ -83,6 +83,7 @@ public final class SportsCatalog {
                     }
                 }
             }
+            for (var game : games) game.put("ticketPrice", ticketPrice(db, game));
             return games;
         });
     }
@@ -92,8 +93,54 @@ public final class SportsCatalog {
         if ("in_progress".equals(game.get("status"))) {
             game.put("stale", row.getLong("observed") + 120 < Instant.now().getEpochSecond());
         }
-        game.put("sample", false);
+        game.putIfAbsent("sample", false); // SIMULATED demo games carry sample=true
         return game;
+    }
+
+    /**
+     * The labeled SIMULATED LAVA ticket price for a game: the stored row (scraped or simulated) when
+     * the catalog has one, otherwise computed the same deterministic way. Never a Bilt price.
+     */
+    private Map<String,Object> ticketPrice(Connection db, Map<String,Object> game) {
+        String id = String.valueOf(game.get("id"));
+        try (var stmt = db.prepareStatement(
+                "SELECT price_cents, price_source, source_url FROM prices WHERE id=?")) {
+            stmt.setString(1, "ticket:" + id);
+            try (var rows = stmt.executeQuery()) {
+                if (rows.next()) return LavaPrices.label(rows.getLong(1), rows.getString(2), rows.getString(3));
+            }
+        } catch (SQLException olderCatalog) {
+            // A catalog imported before prices existed: compute below.
+        }
+        LocalDate day = null;
+        try {
+            day = LocalDate.parse(String.valueOf(game.get("date")));
+        } catch (RuntimeException noDate) {
+            // Weekday and lead-time factors are skipped.
+        }
+        return LavaPrices.label(LavaPrices.ticketCents(id, (String) game.get("league"), (String) game.get("venueId"),
+                day, LocalDate.now(ZoneOffset.UTC)), "simulated", null);
+    }
+
+    /** Labeled SIMULATED prices for a venue's concessions and lounge pass; empty when none are stored. */
+    private List<Map<String,Object>> venuePrices(Connection db, String venueId) {
+        var out = new ArrayList<Map<String,Object>>();
+        try (var stmt = db.prepareStatement(
+                "SELECT kind, label, price_cents, price_source, source_url FROM prices WHERE ref_id=? AND kind<>'ticket' ORDER BY kind,label")) {
+            stmt.setString(1, venueId);
+            try (var rows = stmt.executeQuery()) {
+                while (rows.next()) {
+                    var item = new LinkedHashMap<String,Object>();
+                    item.put("kind", rows.getString(1));
+                    item.put("name", rows.getString(2));
+                    item.putAll(LavaPrices.label(rows.getLong(3), rows.getString(4), rows.getString(5)));
+                    out.add(item);
+                }
+            }
+        } catch (SQLException olderCatalog) {
+            // No prices table yet.
+        }
+        return out;
     }
 
     public Map<String,Object> venue(String id) {
@@ -115,6 +162,7 @@ public final class SportsCatalog {
                 while (rows.next()) venue.put(rows.getString("kind"), timed(rows, 604800));
             }
         }
+        venue.put("prices", venuePrices(db, id));
         return venue;
     }
 
@@ -142,6 +190,7 @@ public final class SportsCatalog {
                 }
             }
             game.put("tickets", tickets);
+            game.put("ticketPrice", ticketPrice(db, game));
             return game;
         });
     }

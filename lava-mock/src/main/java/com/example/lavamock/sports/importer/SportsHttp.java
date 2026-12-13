@@ -18,6 +18,7 @@ class SportsHttp {
     private static final URI STRING = URI.create("https://request.usestring.ai/v1/fetch");
     private final String stringKey;
     private boolean direct;
+    private boolean fellBack;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
     private final Map<String,Long> next = new HashMap<>();
 
@@ -52,9 +53,15 @@ class SportsHttp {
             } catch (KeylessQuotaExceeded exhausted) {
                 System.err.println("String keyless quota exhausted. Using direct page requests for this run.");
                 direct = true;
+                fellBack = true;
             }
         }
         return new String(send(get(uri, "")), UTF_8);
+    }
+
+    /** True once a keyless quota error switched this run to direct requests. */
+    boolean fellBack() {
+        return fellBack;
     }
 
     // Only public directory and guide URLs go in the body. Provider headers stay on direct GETs.

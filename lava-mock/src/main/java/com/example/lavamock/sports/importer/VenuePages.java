@@ -58,6 +58,39 @@ final class VenuePages {
         return links;
     }
 
+    private static final Pattern FROM = Pattern.compile("(?i)\\bfrom\\s*\\$\\s?(\\d{1,4})(?:\\.(\\d{2}))?");
+
+    /**
+     * Best effort: a visible "from $X" next to each team on the directory page, in cents. Teams
+     * with no such text are left out (their games keep a SIMULATED price).
+     */
+    static Map<String,Long> fromPrices(String league, String html) {
+        var document = Jsoup.parse(html, DIRECTORIES.get(league));
+        var prices = new HashMap<String,Long>();
+        if ("NBA".equals(league)) {
+            for (var card : document.select(".team-links")) {
+                var label = card.selectFirst(".team-name");
+                if (label == null) continue;
+                String name = label.text().equals("Sixers") ? "76ers" : label.text();
+                from(card.text()).ifPresent(c -> prices.putIfAbsent(name, c));
+            }
+        } else {
+            for (var a : document.select("a[href*=/tickets]")) {
+                if (a.text().isBlank() || a.parent() == null) continue;
+                from(a.parent().text()).ifPresent(c -> prices.putIfAbsent(a.text(), c));
+            }
+        }
+        return prices;
+    }
+
+    /** The first "from $X" in a text, in cents ($1 to $2,000), or empty. */
+    static Optional<Long> from(String text) {
+        var m = FROM.matcher(text);
+        if (!m.find()) return Optional.empty();
+        long cents = Long.parseLong(m.group(1)) * 100 + (m.group(2) == null ? 0 : Long.parseLong(m.group(2)));
+        return cents >= 100 && cents <= 200_000 ? Optional.of(cents) : Optional.empty();
+    }
+
     private static void add(Map<String,String> links, String name, URI uri) {
         String link = "https://" + uri.getAuthority() + uri.getRawPath();
         if (!link.equals(links.getOrDefault(name, link))) throw new IllegalArgumentException("Ambiguous link");
