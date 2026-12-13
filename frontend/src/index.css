@@ -244,3 +244,23 @@ button.primary { width: 100%; margin-top: 18px; }
   .list li { flex-wrap: wrap; }
   .buy { flex-basis: 100%; justify-content: space-between; }
 }
+
+/* game day */
+.two-span { grid-column: 1 / -1; }
+.card h3 { font-size: 0.95rem; margin: 1rem 0 0.4rem; }
+.card .tag { margin-left: 6px; }
+
+/* formatted concierge replies */
+.rich > * + * { margin-top: 8px; }
+.rich ul, .rich ol { margin: 0; padding-left: 1.25em; }
+.rich li + li { margin-top: 3px; }
+.rich code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: rgba(0,0,0,.07); padding: 1px 5px; border-radius: 6px; }
+.rich a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.rich .rich-h { font-weight: 700; letter-spacing: -.01em; }
+.bubble { overflow-wrap: anywhere; }
+
+/* chat mode */
+.chatmode { display: flex; flex-direction: column; gap: 16px; padding: 24px 0 96px; max-width: 760px; margin: 0 auto; }
+.chatmode .thread { display: flex; flex-direction: column; gap: 12px; }
+.chatmode .composer { position: sticky; bottom: 16px; display: flex; gap: 8px; padding: 8px; background: #fff; border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.12); }
+.chatmode .composer input { flex: 1; border: 0; outline: 0; background: transparent; padding: 8px 12px; font: inherit; }

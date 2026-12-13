@@ -1,5 +1,6 @@
 import { Link, navigate } from '../router'
 import { dollars, useStore } from '../store'
+import { payable } from '../turns'
 import { summarize } from './totals'
 
 export default function Cart() {
@@ -25,10 +26,10 @@ export default function Cart() {
             <li key={c.id}>
               <div className="grow">
                 <strong>{c.name}</strong>
-                <span className="muted"><span className={`partner ${c.partner.toLowerCase()}`}>{c.partner}</span></span>
+                <span className="muted"><span className={`partner ${c.partner.toLowerCase()}`}>{c.partner}</span>{c.earn && <span className="tag"> earns {c.earn.program === 'LAVA' ? 'team points' : 'Bilt Points'} at a dining partner</span>}</span>
               </div>
               <div className="buy">
-                <span className="price">{c.priceMissing ? <span className="muted">No price yet</span> : dollars(c.priceCents)}</span>
+                <span className="price">{c.priceMissing || !payable(c.priceCents) ? <span className="muted">No price yet</span> : dollars(c.priceCents)}</span>
                 <button className="ghost" onClick={() => remove(c.id)} aria-label={`Remove ${c.name}`}>Remove</button>
               </div>
             </li>
@@ -39,10 +40,11 @@ export default function Cart() {
         <h2>Summary</h2>
         <dl>
           {t.partners.map((p) => <div key={p.partner}><dt>{p.partner} items</dt><dd>{dollars(p.cents)}</dd></div>)}
-          <div className="total"><dt>Total</dt><dd>{dollars(t.cents)}</dd></div>
+          <div className="total"><dt>Total</dt><dd>{t.blocked ? 'Unavailable' : dollars(t.cents)}</dd></div>
           <div><dt>Points you'll earn</dt><dd className="perk">≈ {t.points.toLocaleString()}</dd></div>
         </dl>
-        <button className="primary" onClick={() => navigate('/checkout')}>Continue to checkout</button>
+        {t.blocked && <p role="alert">Remove items without a valid price to continue.</p>}
+        <button disabled={t.blocked} className="primary" onClick={() => navigate('/checkout')}>Continue to checkout</button>
         <p className="muted small">You'll pay in Bilt Checkout. This app never sees your card.</p>
       </aside>
     </div>
