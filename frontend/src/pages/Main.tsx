@@ -12,7 +12,7 @@ import type { Entry, Field, Offer, Question, Turn } from '../turns'
 const STARTERS = ['Knicks game with my brother', 'Dinner before a game this weekend', 'Surprise me']
 
 export default function Main() {
-  const { entries, busy, send, restart, look, online, signedIn, signIn } = useStore()
+  const { entries, busy, send, restart, look, online, signedIn, signIn, presenter } = useStore()
   const started = entries.length > 0
   const end = useRef<HTMLDivElement>(null)
   const last = entries[entries.length - 1]
@@ -58,7 +58,7 @@ export default function Main() {
 
         <Composer started={started} />
 
-        {online && !signedIn && (
+        {online && !signedIn && !presenter && (
           <p className="fineprint center">
             Planning for a sample member (simulated data). <button className="link" onClick={signIn}>Sign in with Bilt</button> to use your account.
           </p>

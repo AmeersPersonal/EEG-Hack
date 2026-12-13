@@ -19,6 +19,8 @@ COPY --from=backend /src/backend/target/*.jar app.jar
 COPY --from=frontend /src/dist static/
 COPY mock-data/ seed/
 # APP_PUBLIC_DEMO blocks Bilt sign-in, MCP and travel. Do not remove it from a public deployment.
+# Setting DEMO_PASSCODE (20+ characters) in Vercel lets a presenter connect a Bilt TEST account;
+# every visitor's chat can then read it through the read-only tools in app.share.tools.
 ENV APP_PUBLIC_DEMO=true \
     SERVER_ADDRESS=0.0.0.0 \
     SPRING_WEB_RESOURCES_STATIC_LOCATIONS=file:/app/static/ \

@@ -99,6 +99,9 @@ public class BiltConnector {
     @Value("${app.share.passcode:}")
     private String sharePasscode = "";
 
+    @Value("${app.public-demo:false}")
+    private boolean publicDemo;
+
     @Value("${app.share.tools:}")
     private String shareTools = "";
 
@@ -165,7 +168,7 @@ public class BiltConnector {
         if (catalog != null) {
             return catalog;
         }
-        boolean sharing = !sharePasscode.isBlank();
+        boolean sharing = publicDemo || !sharePasscode.isBlank();
         Set<String> shared = Arrays.stream(shareTools.split(",")).map(String::trim).collect(Collectors.toSet());
         List<CatalogEntry> found = new ArrayList<>();
         int hidden = 0;

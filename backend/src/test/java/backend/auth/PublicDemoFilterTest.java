@@ -142,6 +142,43 @@ class PublicDemoFilterTest {
      *   Test helper.
      * ============================================================================
      */
+    /**
+     * ============================================================================
+     * @function: onlyThePresenterCanSignIn
+     * @module: auth
+     * ----------------------------------------------------------------------------
+     * [DEV SUMMARY]:
+     *   With a presenter passcode, the three sign-in routes need it; share mode never gets them.
+     *
+     * [CLIENT / PRODUCT SUMMARY]:
+     *   Visitors cannot connect or disconnect the demo account.
+     * ============================================================================
+     */
+    @Test
+    void onlyThePresenterCanSignIn() throws Exception {
+        LocalOnlyFilter filter = new LocalOnlyFilter();
+        ReflectionTestUtils.setField(filter, "publicDemo", true);
+        ReflectionTestUtils.setField(filter, "demoPasscode", "presenter-passcode-123456");
+
+        assertEquals(401, send(filter, "GET", "/api/auth/login").getStatus());
+        assertEquals(401, send(filter, "POST", "/api/auth/logout").getStatus());
+        for (String[] route : new String[][] {{"GET", "/auth/login"}, {"POST", "/auth/complete"},
+                {"POST", "/auth/logout"}}) {
+            MockHttpServletRequest request = new MockHttpServletRequest(route[0], "/api" + route[1]);
+            request.setServletPath("/api" + route[1]);
+            request.addHeader("X-Demo-Passcode", "presenter-passcode-123456");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(request, response, new MockFilterChain());
+            assertEquals(route[1], response.getForwardedUrl());
+        }
+        assertEquals(403, send(filter, "GET", "/api/mcp/tools").getStatus());
+
+        ReflectionTestUtils.setField(filter, "publicDemo", false);
+        ReflectionTestUtils.setField(filter, "sharePasscode", "correct-horse-battery-staple");
+        assertEquals(403, shared(filter, "GET", "/api/auth/login", basic("correct-horse-battery-staple"), null)
+                .getStatus());
+    }
+
     private static String basic(String passcode) {
         return "Basic " + Base64.getEncoder().encodeToString(("guest:" + passcode).getBytes(StandardCharsets.UTF_8));
     }

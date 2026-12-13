@@ -13,6 +13,7 @@ type Store = {
   signedIn: boolean | null
   refreshAuth: () => void
   signIn: () => Promise<void>
+  presenter: boolean
   signInError: string | null
   cart: CartItem[]
   addItem: (item: CartItem) => void
@@ -63,6 +64,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState<boolean | null>(null)
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   const [signInError, setSignInError] = useState<string | null>(null)
+  const [presenter, setPresenter] = useState(false)
+  useEffect(() => {
+    api.presenterMode().then(setPresenter)
+  }, [])
   const [cart, setCart] = useState<CartItem[]>(() => load(localStorage, CART_KEY, []))
   const saved = load(sessionStorage, TALK_KEY, { conversationId: null as string | null, entries: [] as Entry[] })
   const [conversationId, setConversationId] = useState<string | null>(saved.conversationId)
@@ -85,8 +90,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Sign-in finishes in Bilt's tab, so watch /auth/status for up to 3 minutes.
   async function signIn() {
     setSignInError(null)
-    if (!(await api.login())) {
-      setSignInError("Couldn't start Bilt sign-in. Is the backend running?")
+    const problem = await api.login()
+    if (problem) {
+      setSignInError(problem)
       return
     }
     const until = Date.now() + 3 * 60_000
@@ -189,7 +195,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const clearCart = () => setCart([])
 
   return (
-    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, cart, addItem, remove, clearCart, fanId, refreshFan, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, activityOpen, setActivityOpen }}>
+    <Ctx.Provider value={{ online, signedIn, refreshAuth, signIn, signInError, presenter, cart, addItem, remove, clearCart, fanId, refreshFan, entries, current, busy, delivering, turnCount, send: (i: TurnInput) => send(i), addOffer, skipOffer, restart, retry, look, setLook, activityOpen, setActivityOpen }}>
       {children}
     </Ctx.Provider>
   )

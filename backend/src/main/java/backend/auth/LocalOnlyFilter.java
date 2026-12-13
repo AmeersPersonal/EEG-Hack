@@ -41,6 +41,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   non-local if its Host is not loopback or it carries a tunnel's forwarding header. Sharing
  *   ends app.share.minutes after startup; wrong passcodes and writes are rate limited.
  *
+ *   With app.demo.passcode (DEMO_PASSCODE, 20+ characters) the public demo also forwards the
+ *   presenter's sign-in, completion and sign-out when X-Demo-Passcode matches, else 401.
+ *
  * [CLIENT / PRODUCT SUMMARY]:
  *   Only this computer can use a member's signed-in session, and other websites the member visits
  *   cannot sign them out or change anything. The member may share the app with people who have
@@ -61,6 +64,8 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
             "/(health|events|gaps|rewards|auth/status|checkout/sessions/[\\w-]+(/rewards)?)");
     private static final Pattern PUBLIC_WRITES = Pattern.compile(
             "/(chat(/stream)?|turns|suggestions|checkout/sessions(/[\\w-]+/simulate-payment)?)");
+    /** Public demo with a presenter passcode: only these need it, and only these can sign in or out. */
+    private static final Pattern PRESENTER = Pattern.compile("GET /auth/login|POST /auth/(complete|logout)");
     private static final Pattern FRONTEND = Pattern.compile(
             "/|/index\\.html|/assets/[\\w.-]+|/outfits/[\\w-]+\\.jpg|/pigeon\\.glb|/pigeon-avatar\\.png");
     /** Set by ngrok and cloudflared, so a tunnel that rewrites Host is still seen as remote. */
@@ -75,6 +80,9 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
 
     @Value("${app.share.passcode:}")
     private String sharePasscode = "";
+
+    @Value("${app.demo.passcode:}")
+    private String demoPasscode = "";
 
     @Value("${app.share.minutes:120}")
     private long shareMinutes = 120;
@@ -301,9 +309,11 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
      * [DEV SUMMARY]:
      *   Matches the decoded, normalized servlet path. Serves the frontend files and the webhook;
      *   forwards allowlisted /api/x to /x (the dev server does this rewrite locally); else 403.
+     *   Presenter routes need X-Demo-Passcode; they are not rate limited, so that visitors
+     *   guessing cannot lock the presenter out of a 20+ character passcode.
      *
      * [CLIENT / PRODUCT SUMMARY]:
-     *   A public demo anyone can open, with no way to reach a Bilt account.
+     *   A public demo anyone can open. Only the presenter can connect a Bilt account to it.
      * ============================================================================
      */
     private void publicDemo(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -316,6 +326,18 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
         }
         if (path.startsWith("/api/")) {
             String target = path.substring(4);
+            // publicDemo is checked again because shared() reuses this allowlist and must never sign in.
+            if (publicDemo && demoPasscode.length() >= MIN_PASSCODE
+                    && PRESENTER.matcher(request.getMethod() + " " + target).matches()) {
+                String given = request.getHeader("X-Demo-Passcode");
+                if (given != null && MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8),
+                        demoPasscode.getBytes(StandardCharsets.UTF_8))) {
+                    request.getRequestDispatcher(target).forward(request, response);
+                } else {
+                    response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                }
+                return;
+            }
             Pattern allowed = read ? PUBLIC_READS : "POST".equals(request.getMethod()) ? PUBLIC_WRITES : null;
             if (allowed != null && allowed.matcher(target).matches()) {
                 request.getRequestDispatcher(target).forward(request, response);

@@ -5,7 +5,7 @@ import type { Accounts, Gap, PartnerEarnings, TeamPoints } from '../types'
 import { OUTFITS, readyOutfits } from '../pigeon/look'
 
 export default function Account() {
-  const { online, signedIn, refreshAuth, signIn, signInError, fanId, refreshFan } = useStore()
+  const { online, signedIn, refreshAuth, signIn, signInError, presenter, fanId, refreshFan } = useStore()
   const [accounts, setAccounts] = useState<Accounts | null>(null)
   const [gaps, setGaps] = useState<Gap[] | null>(null)
   const [team, setTeam] = useState<TeamPoints | null>(null)
@@ -30,7 +30,9 @@ export default function Account() {
     <div className="two">
       <section className="card">
         <h2>Bilt account</h2>
-        {!online ? <p className="muted">Backend offline.</p> : signedIn ? (
+        {!online ? <p className="muted">Backend offline.</p> : presenter ? (
+          <PresenterSignIn signedIn={signedIn === true} refreshAuth={refreshAuth} />
+        ) : signedIn ? (
           <>
             <p>Connected. The concierge can read your Bilt account (read-only).</p>
             <button className="ghost" onClick={() => api.logout().then(refreshAuth)}>Sign out</button>
@@ -88,6 +90,60 @@ export default function Account() {
       </section>
     </div>
     </div>
+  )
+}
+
+/**
+ * Hosted demo only. Bilt redirects to localhost, which the host cannot receive, so the presenter
+ * pastes the address the tab landed on. Visitors lack the passcode and just use the connection.
+ */
+function PresenterSignIn({ signedIn, refreshAuth }: { signedIn: boolean; refreshAuth: () => void }) {
+  const [passcode, setPasscode] = useState('')
+  const [address, setAddress] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  const fail = (e: unknown) => setMsg(e instanceof Error ? e.message : String(e))
+
+  async function open() {
+    setMsg(null)
+    const tab = window.open('', '_blank')
+    try {
+      const { authorizationUrl } = await api.presenter<{ authorizationUrl: string }>('/auth/login', passcode)
+      if (tab) tab.location.href = authorizationUrl
+      else window.location.href = authorizationUrl
+    } catch (e) {
+      tab?.close()
+      fail(e)
+    }
+  }
+
+  async function finish() {
+    setMsg(null)
+    try {
+      await api.presenter('/auth/complete', passcode, { method: 'POST', body: JSON.stringify({ url: address }) })
+      setAddress('')
+      refreshAuth()
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  return (
+    <>
+      <p>{signedIn ? 'Connected to the demo Bilt account. The concierge can read it (read-only).' : 'The demo Bilt account is not connected.'}</p>
+      <label className="field"><span className="label">Presenter passcode</span><input type="password" value={passcode} onChange={(e) => setPasscode(e.target.value)} /></label>
+      {signedIn ? (
+        <button className="ghost" disabled={!passcode}
+          onClick={() => api.presenter('/auth/logout', passcode, { method: 'POST' }).then(refreshAuth, fail)}>Sign out</button>
+      ) : (
+        <>
+          <button disabled={!passcode} onClick={open}>1. Open Bilt sign-in</button>
+          <p className="muted small">After you approve, the tab fails to load a 127.0.0.1 page. That is expected: copy its whole address and paste it here.</p>
+          <label className="field"><span className="label">Address from that tab</span><input value={address} onChange={(e) => setAddress(e.target.value)} /></label>
+          <button disabled={!passcode || !address} onClick={finish}>2. Finish sign-in</button>
+        </>
+      )}
+      {msg && <p className="error small">{msg}</p>}
+    </>
   )
 }
 
